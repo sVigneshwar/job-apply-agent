@@ -1,0 +1,32 @@
+# Private local state, never commit
+/private/
+/data/
+/output/
+/logs/
+/research/reference-job-ops/
+/md/candidate-profile.md
+/config/approved-answers.json
+/config/approved-answers.local.json
+*.local.json
+.env
+.env.*
+!.env.example
+*.sqlite*
+*.db
+*.pem
+*.key
+*.pdf
+*.docx
+**/storage_state.json
+**/browser-profile/
+**/browser-session/
+.venv/
+venv/
+__pycache__/
+.pytest_cache/
+node_modules/
+playwright-report/
+test-results/
+
+# Prevent accidental staging of starter archives
+/job-apply-agent-*.zip

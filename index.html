@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Job Apply Agent</title>
+  <link rel="stylesheet" href="assets/css/styles.css">
+  <script src="assets/js/app.js" defer></script>
+  <script src="assets/js/features.js" defer></script>
+</head>
+<body>
+  <div class="layout">
+    <aside class="rail" aria-label="Workspace">
+      <a class="brand" href="./"><span class="brand-mark" aria-hidden="true">↗</span><span>Job Apply<br>Agent</span></a>
+      <nav id="views" aria-label="Views">
+        <button data-view="jobs" aria-current="page"><span aria-hidden="true">▤</span>Pipeline</button>
+        <button data-view="flags"><span aria-hidden="true">⚑</span>Review</button>
+        <button data-view="applications"><span aria-hidden="true">◎</span>Applications</button>
+        <button data-view="discovery"><span aria-hidden="true">⌕</span>Discovery</button>
+        <button data-view="profile"><span aria-hidden="true">▧</span>Profile &amp; documents</button>
+      </nav>
+      <div class="rail-footer"><span class="indicator"></span> Local workspace</div>
+    </aside>
+    <main>
+      <header class="topbar">
+        <span id="location">Workspace</span>
+        <div class="row">
+          <label class="toggle"><input id="demo" type="checkbox"> Demo mode</label>
+          <button id="stop-run" class="danger" hidden>Stop run</button>
+        </div>
+      </header>
+      <div class="canvas">
+        <section id="offline" class="panel" hidden>
+          <h1>Launch the local workspace</h1>
+          <p>Run <code>start.bat</code> from the project folder and open <code>http://127.0.0.1:8765</code>.</p>
+        </section>
+        <section id="workspace" hidden>
+          <div class="heading">
+            <div><h1 id="page-title">Job pipeline</h1><p id="page-description">Review opportunities, evidence, and application progress.</p></div>
+            <div class="row"><button id="load-demo" class="secondary" hidden>Load demo jobs</button><button id="open-import" class="primary">+ Import job</button></div>
+          </div>
+          <p id="demo-banner" class="notice" hidden>Demo workspace. Records here are synthetic and separate from your jobs.</p>
+          <p id="feedback" role="status" class="feedback" hidden></p>
+          <div id="job-view">
+            <div id="counters" class="counters" aria-label="Filtered pipeline counts"></div>
+            <section class="panel records" aria-label="Jobs">
+              <form id="filters" class="filters">
+                <label class="search">Search<input name="keyword" type="search" placeholder="Job title, employer or keyword"></label>
+                <label>Source<select name="provider" data-providers><option value="">Any source</option></select></label>
+                <label>Country<select name="country" data-countries><option value="">Any country</option></select></label>
+                <label>Status<select name="status" id="statuses"><option value="">Any status</option></select></label>
+                <details>
+                  <summary>More filters</summary>
+                  <div class="filter-extra">
+                    <label>Date field<select name="date_field">
+                      <option value="discovered">Discovered</option><option value="posted">Posted</option><option value="applied">Applied</option>
+                      <option value="updated">Updated</option><option value="checked">Last checked</option><option value="interview">Interview</option>
+                    </select></label>
+                    <label>Date range<select name="period"><option value="all">All time</option><option value="today">Today</option><option value="yesterday">Yesterday</option><option value="24h">Last 24 hours</option><option value="three">Last 3 days</option><option value="week">Last 7 days</option><option value="fortnight">Last 14 days</option><option value="month">Last 30 days</option><option value="custom">Custom</option></select></label>
+                    <label>From<input name="from" type="date"></label><label>Through<input name="to" type="date"></label>
+                    <label>Sponsorship<select name="sponsorship"><option value="">Any sponsorship</option><option>CONFIRMED</option><option>POSSIBLE</option><option>UNKNOWN</option><option>RESTRICTED</option><option>NO_SPONSORSHIP</option></select></label>
+                    <label>Minimum score<input name="min_score" type="number" min="0" max="100"></label>
+                    <label>City<input name="city"></label><label>Role<input name="role"></label>
+                    <label>Channel<input name="channel"></label><label>Run ID<input name="run" type="number" min="1"></label>
+                    <label>Sort by<select name="sort"><option value="newest">Newest discovered</option><option value="score">Highest score</option><option value="posted">Newest posted</option><option value="oldest">Oldest discovered</option></select></label>
+                    <label class="toggle"><input name="unknown_date" value="1" type="checkbox"> Unknown date only</label>
+                  </div>
+                </details>
+                <div class="row"><button type="submit">Apply filters</button><button type="reset" class="secondary">Reset</button></div>
+              </form>
+              <div id="bulk-review" class="row bulk-review" hidden>
+                <button id="bulk-ack" class="secondary">Acknowledge selected</button>
+                <button id="bulk-skip" class="secondary">Skip selected</button>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th scope="col" id="select-jobs" hidden>Select</th><th scope="col">Role / Employer</th><th scope="col">Location</th><th scope="col">Sponsorship</th><th scope="col">Score</th><th scope="col">Status</th><th scope="col">Dates</th><th scope="col">Source</th></tr></thead>
+                  <tbody id="jobs"></tbody>
+                </table>
+              </div>
+              <div id="empty" class="empty" hidden><strong>No jobs to show</strong><p>Import a posting or change the current filters.</p></div>
+              <footer class="table-footer">
+                <span id="page-summary"></span>
+                <div class="row"><a id="export-csv" class="subtle-link">CSV</a><a id="export-json" class="subtle-link">JSON</a><button id="previous" class="secondary">Previous</button><button id="next" class="secondary">Next</button></div>
+              </footer>
+            </section>
+            <details class="panel breakdown"><summary>Country and source breakdown</summary><div id="breakdown"></div></details>
+          </div>
+          <section id="feature-view" hidden></section>
+        </section>
+      </div>
+    </main>
+  </div>
+  <dialog id="import-dialog">
+    <form id="import-form">
+      <header class="dialog-heading"><h2>Import a job</h2><button type="button" data-close="import-dialog" class="secondary" aria-label="Close import">×</button></header>
+      <div class="form-grid">
+        <label>Employer<input name="employer" required maxlength="300"></label>
+        <label>Job title<input name="title" required maxlength="300"></label>
+        <label>Country<input name="country" required maxlength="300" list="known-countries"></label>
+        <datalist id="known-countries"></datalist>
+        <label>City<input name="city" maxlength="300"></label>
+        <label>Source<select name="provider" data-providers></select></label>
+        <label>Requisition ID<input name="requisition" maxlength="300"></label>
+        <label class="wide">Original URL<input name="url" type="url" maxlength="2048" placeholder="https://"></label>
+        <label class="wide">Load plain text from a local job alert (.eml)<input id="alert-file" type="file" accept=".eml,message/rfc822"></label>
+        <label>Posted date<input name="posted_date" type="date"></label>
+        <label>Updated or reposted date<input name="updated_date" type="date"></label>
+        <label class="wide">Job description<textarea name="description" rows="8" maxlength="150000" placeholder="Paste the description if you may retain it. Otherwise enter the original URL."></textarea></label>
+        <label class="toggle wide"><input name="employer_verified" type="checkbox"> I verified the employer and posting source</label>
+        <label class="toggle wide"><input name="evidence_reviewed" type="checkbox"> I verified any vacancy-specific sponsorship evidence</label>
+        <label class="toggle wide"><input name="closed" type="checkbox"> Posting is closed</label>
+      </div>
+      <p id="import-feedback" class="feedback" role="status" hidden></p>
+      <footer class="dialog-actions"><button class="primary" type="submit">Import job</button></footer>
+    </form>
+  </dialog>
+  <dialog id="detail-dialog">
+    <header class="dialog-heading"><h2 id="detail-title">Job details</h2><button type="button" data-close="detail-dialog" class="secondary" aria-label="Close job details">×</button></header>
+    <div id="detail-body"></div>
+  </dialog>
+  <noscript><p>Enable JavaScript to use the local dashboard.</p></noscript>
+</body>
+</html>

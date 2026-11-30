@@ -1,0 +1,1 @@
+"""Local Job Apply Agent."""

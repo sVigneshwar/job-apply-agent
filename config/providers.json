@@ -1,0 +1,13 @@
+[
+  {"id":"linkedin","name":"LinkedIn","priority":1,"home":"https://www.linkedin.com/","terms":"https://www.linkedin.com/help/linkedin/answer/a1341387/prohibited-software-and-extensions","checked":"2026-12-01","read":false,"assist":false,"submit":false,"enabled":false,"notes":"Manual search. Save links or permitted owner-provided text."},
+  {"id":"glassdoor","name":"Glassdoor","priority":2,"home":"https://www.glassdoor.com/","read":false,"assist":false,"submit":false,"enabled":false,"notes":"Manual until permission is verified."},
+  {"id":"seek","name":"SEEK","priority":2,"home":"https://www.seek.com.au/","read":false,"assist":false,"submit":false,"enabled":false,"notes":"Manual until permission is verified."},
+  {"id":"eures","name":"EURES","priority":2,"home":"https://eures.europa.eu/","read":false,"assist":false,"submit":false,"enabled":false,"notes":"Manual until permission is verified."},
+  {"id":"company","name":"Company careers","priority":3,"home":"","read":false,"assist":false,"submit":false,"enabled":false,"notes":"Permission is employer-specific."},
+  {"id":"greenhouse","name":"Greenhouse","priority":3,"home":"","read":false,"assist":false,"submit":false,"enabled":false,"notes":"Manual until employer authorization is verified."},
+  {"id":"lever","name":"Lever","priority":3,"home":"","terms":"https://github.com/lever/postings-api","checked":"2026-12-01","read":true,"assist":false,"submit":false,"enabled":false,"notes":"Public-posting reads are opt-in and require a reviewed employer board."},
+  {"id":"ashby","name":"Ashby","priority":3,"home":"","read":false,"assist":false,"submit":false,"enabled":false,"notes":"Manual until employer authorization is verified."},
+  {"id":"workday","name":"Workday","priority":3,"home":"","read":false,"assist":false,"submit":false,"enabled":false,"notes":"Manual until employer authorization is verified."},
+  {"id":"indeed","name":"Indeed","priority":4,"home":"https://in.indeed.com/","terms":"https://in.indeed.com/legal","checked":"2026-12-01","read":false,"assist":false,"submit":false,"enabled":false,"notes":"Manual only without express permission."},
+  {"id":"manual","name":"Manual import","priority":5,"home":"","read":false,"assist":false,"submit":false,"enabled":false,"notes":"Owner-provided job details."}
+]
