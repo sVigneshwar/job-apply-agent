@@ -19,6 +19,7 @@
 *.docx
 **/storage_state.json
 **/browser-profile/
+**/manual-browser-profile/
 **/browser-session/
 .venv/
 venv/

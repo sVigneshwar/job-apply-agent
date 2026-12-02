@@ -24,3 +24,29 @@
 - Ran both `node --check` commands from the [setup guide](setup-guide.md), `pip check`, and `git diff --check`. All passed. The Windows launcher bound to `127.0.0.1:8765` and blocked a second instance. The local database migrated from v1 to v2 and passed SQLite integrity checks. The unapproved baseline previews survived the migration.
 - Final Git audit found zero tracked or unignored files under the private, data, output, logs, reference checkout and virtual environment paths. All application testing used synthetic postings and local mock forms. The real job workspace was empty after testing. No real applications were submitted.
 - A synthetic dashboard screenshot is saved at ignored `output/dashboard-demo.png`. Next owner step is the one-time profile and layout review, followed by a manual discovery run. Runtime Codex integration is deferred. The local application uses deterministic processing.
+
+## Resume preview revision
+
+- Replaced the sparse profile preview with a complete baseline based on the private profile and resume masters. It includes verified work bullets under both employers, the fuller summary, skills, selected projects, education and languages. The revised two-page design uses the reference’s compact headings, Garamond and employer date alignment. The private masters passed before-and-after hash checks.
+- The example uses a labeled sample JD. Saved postings use the same tailoring logic to focus the summary, prioritize verified keywords and reorder relevant work bullets and projects. Default-only uses the complete baseline. Package details show the changed sections. The revision requires renewed owner approval.
+- Ran `.\.venv\Scripts\python.exe -m unittest discover -s tests -v` and passed all 18 tests. Separately tested both modes with the actual profile and a synthetic JD in a disposable database, validated the two-page PDFs and fixed facts, and checked the revised preview and package views in Chrome. JavaScript syntax and `git diff --check` passed.
+- Saved the revised drafts to ignored `output/resume-review/`. Generated them in isolated storage while the existing dashboard instance was running. Restart the dashboard and generate the previews to review the new template there.
+
+## Resume template v4
+
+- Aligned employment names and titles with separate right-aligned date and location rows. Consolidated the earlier employer into one heading and moved its first three bullets onto page one. Page two continues the work and ends with Certifications. The owner-confirmed result is in the ignored profile content file.
+- Verified both two-page review PDFs and a saved-JD tailored resume in a disposable database. Checked title uniqueness, employment spans, bullet placement, section order, matching header edges, page margins, and selectable text. Visually compared rasterized pages using a text-free layout image. The master file hashes were unchanged. Verified versioned filenames through the localhost download route.
+- The preparation suite and the complete 18-test suite passed. Saved both v4 review PDFs under ignored `output/resume-review/`. Existing dashboard sessions load the revision after restart.
+
+## Resume template v5
+
+- Removed forced page breaks and moved the master-style grouped Skills below Work Experience. Added the confirmed agent and automation skills and corrected the PTE result in the ignored profile content.
+- Verified both review PDFs and a saved-JD version. Checked print margins, section order, complete work text, selectable pages, master consistency, and Playwright prioritization within its skill group. Visually compared the rendered layouts using text-free page images. Both previews fill most of the first page and continue naturally onto the second.
+- All 20 tests passed, including short and long print layouts and skill grouping. Saved both v5 review PDFs under ignored `output/resume-review/`. The profile page uses v5 after the dashboard is restarted.
+
+## One-hour discovery agent
+
+- **Start Agent** opens a fresh Playwright Chrome dashboard and starts a local worker with a 60-minute deadline. Public reads are due at start and at 15, 30 and 45 minutes. The worker keeps going after the dashboard closes. **Stop** ends the run and closes its dedicated Chrome session. The manual sign-in window uses a separate ignored local Chrome profile for LinkedIn, Indeed, Glassdoor, SEEK and EURES.
+- The reviewed read scope defaults to Lodgify's published Lever board for selected Spain locations. A scoped live check completed successfully. It found one in-scope role and saved it as skipped after eligibility evaluation. The test used disposable SQLite storage and recorded zero submissions. [Reviewed source and scope](source-policy.md)
+- Qualifying jobs with confirmed vacancy sponsorship, sufficient match score and no open flags receive a local package containing the exact original Senior Developer PDF. The dashboard shows job site, direct posting link, status and reason, with date sorting, site checkboxes and 10, 20, 50 or All rows. Manual application outcomes retain link, reason and evidence. Live submission awaits separately verified permissions and an employer-specific adapter.
+- The full 22-test suite passed. The worker test verified unattended rechecks, deduplication, original PDF bytes, flags and deadline expiry. A headed Chrome smoke test verified that the Start and Stop buttons open and close the dedicated session and persist the stop. Dependency, syntax and Git whitespace checks passed.

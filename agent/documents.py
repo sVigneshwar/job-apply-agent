@@ -3,19 +3,24 @@ import io
 import json
 import os
 import re
+from datetime import date
+from itertools import groupby
 from pathlib import Path
 from urllib.parse import urlsplit
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
 from .core import ROOT, Conflict, InputError, digest, json_text, norm
+from .resume_content import EXAMPLE_JD, content_from_profile, resume_variant
 
 
-TEMPLATE_VERSION = 2
+TEMPLATE_VERSION = 5
+PREVIEW_FILENAMES = {"baseline-preview": "baseline", "tailored-preview": "jd-tailored-example"}
 NS = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
 REL = "{http://schemas.openxmlformats.org/package/2006/relationships}"
 DATE = r"\d{1,2}\s+[A-Za-z]+\s+\d{4}"
 DATE_RANGE = rf"{DATE}\s*[–—-]\s*{DATE}"
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 RULES = (
     "Use the official employment designations and preserve dates and education.",
     "Treat React and TypeScript as knowledge and practice. Omit Next.js and unverified skills or metrics.",
@@ -24,6 +29,7 @@ RULES = (
 )
 CSS = """
 @page { size: Letter; margin: 0; }
+@page resume { size: Letter; margin: .31in .29in .29in; }
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
 body { color: #182222; font: 11pt/1.22 Garamond, Georgia, serif;
@@ -39,6 +45,23 @@ p { margin: 0 0 5pt; }
 a { color: #182222; }
 .letter { padding: .394in; font-size: 12pt; line-height: 1.35; }
 .letter p { margin-bottom: 9pt; }
+.resume { page: resume; width: auto; font-size: 11pt; line-height: 1.27; }
+.resume h1 { font-size: 22pt; margin-bottom: 3pt; }
+.resume .intro { font-weight: bold; font-size: 14pt; }
+.resume .contact { font-size: 11pt; }
+.resume h2 { font-size: 10.5pt; text-transform: uppercase; margin: 15pt 0 8pt; break-after: avoid; }
+.resume p { margin-bottom: 5pt; }
+.resume h3 { font-size: 11.5pt; margin: 0; }
+.role { margin: 11pt 0 0; }
+.role-header { break-inside: avoid; break-after: avoid; }
+.role-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: 10pt; }
+.role-line > :last-child { text-align: right; }
+.role-line time { white-space: nowrap; }
+.resume ul { margin: 5pt 0 7pt; padding-left: 15pt; }
+.resume li { padding-left: 1pt; margin-top: 3pt; break-inside: avoid; }
+.skill-group { margin: 8pt 0 0; }
+.resume .skill-group h3 { font-size: 11pt; break-after: avoid; }
+.item { margin-top: 8pt; break-inside: avoid; }
 """
 
 
@@ -96,6 +119,28 @@ def education_entry(fields):
             "location": f"{city}, {country}", "dates": years[0]}
 
 
+def employer_heading(roles):
+    def exact_date(value):
+        day, month, year = value.split()
+        return date(int(year), MONTHS.index(month[:3].title()) + 1, int(day))
+
+    try:
+        history = []
+        for role in roles:
+            start, end = re.split(r"\s*[–—-]\s*", role["dates"], maxsplit=1)
+            history.append((exact_date(start), date.max if end.casefold() == "present" else exact_date(end), role["title"]))
+    except ValueError as exc:
+        raise InputError("The employment dates in the private profile need review.") from exc
+
+    def month_year(value):
+        return "Present" if value == date.max else f"{MONTHS[value.month - 1]} {value.year}"
+
+    title = max(history)[2]
+    first = min(start for start, _, _ in history)
+    last = max(end for _, end, _ in history)
+    return title, f"{month_year(first)} – {month_year(last)}"
+
+
 def read_source(profile):
     from pypdf import PdfReader
 
@@ -131,18 +176,27 @@ def read_source(profile):
         raise InputError("The source documents could not be reconciled. Review the original files.") from exc
     if not name or not profile_facts["production"] or not pdfs["resume"]["selectable"] or not pdfs["cover"]["selectable"]:
         raise InputError("The resume or cover letter sources lack selectable text or verified content.")
-    languages_match = re.search(r"(?i)\bLanguages\s+([^.;\n]+?\([^)]+\)(?:,\s*[^.;\n]+?\([^)]+\))*)\.", markdown)
-    languages = languages_match[1].strip() if languages_match else ""
+    employer_count = len({role["employer"] for role in roles})
+    details = content_from_profile(profile.directory, employer_count)
+    location = fields.get("location", "")
+    work_locations = {}
+    if location:
+        for role in roles:
+            employer = role["employer"]
+            if any(norm(paragraph).startswith(norm(employer)) and norm(location) in norm(" ".join(resume[i:i + 3]))
+                   for i, paragraph in enumerate(resume)):
+                work_locations[employer] = location
     fingerprint = digest(json_text({
         "profile": digest(markdown), "masters": sorted(digest(path.read_bytes()) for path in found.values()),
-        "template": TEMPLATE_VERSION,
+        "template": TEMPLATE_VERSION, "details": details,
     }))
     years = profile_facts["years"]
     experience = f" with {years}+ years of frontend and web experience" if years is not None else ""
     return {"fingerprint": fingerprint, "name": name, "contact": contact, "location": fields.get("location", ""),
             "summary": f"Frontend developer{experience}.", "headline": "Senior Frontend Engineer",
             "production": profile_facts["production"], "knowledge": ["React", "TypeScript"],
-            "roles": roles, "education": education, "languages": languages, "possible_links": links,
+            "roles": roles, "education": education, "possible_links": links,
+            "details": details, "work_locations": work_locations,
             "master_checks": pdfs | {"docx_resume_paragraphs": len(resume), "docx_cover_paragraphs": len(cover)}}
 
 
@@ -154,45 +208,58 @@ def selected_links(source, keys):
     return {key: source["possible_links"][key] for key in sorted(set(keys))}
 
 
-def resume_html(source, skills, links):
+def resume_html(source, variant, links):
     esc = html.escape
-    role_markup = []
-    for role in source["roles"]:
-        role_markup.append(f"<h3>{esc(role['title'])}</h3><p>{esc(role['employer'])} | {esc(role['dates'])}</p>")
+    role_markup, role_text = [], []
+    for (employer, roles), bullets in zip(groupby(source["roles"], key=lambda role: role["employer"]),
+                                          variant["work"], strict=True):
+        title, period = employer_heading(roles)
+        role_text.extend((employer, title, period))
+        location = source.get("work_locations", {}).get(employer, "")
+        items = "".join(f"<li>{esc(bullet)}</li>" for bullet in bullets)
+        bullet_markup = f"<ul>{items}</ul>" if items else ""
+        role_markup.append(f'<section class="role"><header class="role-header">'
+                           f'<div class="role-line"><h3>{esc(employer)}</h3><time>{esc(period)}</time></div>'
+                           f'<div class="role-line"><strong>{esc(title)}</strong><span>{esc(location)}</span></div>'
+                           f'</header>{bullet_markup}</section>')
     education = source["education"]
     professional = " · ".join(f'<a href="{esc(url, quote=True)}">{esc(name)}</a>' for name, url in links.items())
     contact = " · ".join(esc(value) for value in (source["contact"], source["location"]) if value)
-    production = ", ".join(skills)
-    groups = (
-        ("Frontend implementation", {"JavaScript", "HTML", "CSS", "Sass", "jQuery", "Bootstrap"}),
-        ("Interface quality", {"Accessibility", "Performance", "Responsive design", "Testing"}),
-        ("Development workflows", {"Design systems", "Figma", "Git", "APIs"}),
+    skills_markup = "".join(
+        f'<div class="skill-group"><h3>{esc(group["heading"])}:</h3><p>{esc(", ".join(group["items"]))}</p></div>'
+        for group in variant["skill_groups"]
     )
-    scope = [(name, ", ".join(value for value in skills if value in group)) for name, group in groups]
-    scope_markup = "".join(f"<p><strong>{esc(name)}</strong> · {esc(items)}</p>" for name, items in scope if items)
-    current, *previous = role_markup
-    continued = f"<h2>Work Experience (continued)</h2>{''.join(previous)}" if previous else ""
+    project_markup = "".join(
+        f'<div class="item"><h3>{esc(project["title"])}</h3><p>{esc(project["description"])} '
+        f'<strong>Tech:</strong> {esc(", ".join(project["tech"]))}</p></div>' for project in variant["projects"]
+    )
+    project_heading = "<h2>Selected Projects</h2>" if project_markup else ""
+    certifications = source["details"]["certifications"]
+    certification_markup = ""
+    if certifications:
+        certification_markup = "<h2>Certifications</h2>" + "".join(f"<p>{esc(value)}</p>" for value in certifications)
     content = f"""
-    <section class="sheet">
+    <article class="resume">
       <h1>{esc(source['name'])}</h1>
       <p class="intro">{esc(source['headline'])}</p><p class="contact">{contact}</p>
       {f'<p class="contact">{professional}</p>' if professional else ''}
-      <h2>Summary</h2><p>{esc(source['summary'])}</p>
-      <h2>Skills</h2><p><strong>Frontend</strong> · {esc(production)}</p>
-      <p><strong>Knowledge and practice</strong> · {esc(', '.join(source['knowledge']))}</p>
-      <h2>Work Experience</h2>{current}
-      <h2>Production Focus</h2>{scope_markup}
-    </section>
-    <section class="sheet">
-      {continued}
+      <h2>Summary</h2><p>{esc(variant['summary'])}</p>
+      <h2>Work Experience</h2>{''.join(role_markup)}
+      <h2>Skills</h2>{skills_markup}
+      {project_heading}{project_markup}
       <h2>Education</h2><p><strong>{esc(education['university'])}</strong></p>
       <p>{esc(education['college'])} — {esc(education['location'])} | {esc(education['dates'])}</p>
       <p>{esc(education['degree'])}</p>
-      {f'<h2>Languages</h2><p>{esc(source["languages"])}</p>' if source['languages'] else ''}
-    </section>"""
-    expected = [source["name"], source["headline"], source["summary"], "Work Experience", source["contact"].split(" · ")[0],
-                *skills, *source["knowledge"], education["university"], education["college"], education["degree"],
-                *[value for role in source["roles"] for value in role.values()]]
+      {certification_markup}
+    </article>"""
+    expected = [source["name"], source["headline"], variant["summary"], "Work Experience", source["contact"],
+                *[value for group in variant["skill_groups"] for value in (group["heading"], *group["items"])],
+                *education.values(),
+                *role_text,
+                *source.get("work_locations", {}).values(),
+                *[bullet for group in variant["work"] for bullet in group],
+                *[value for project in variant["projects"] for value in (project["title"], project["description"], *project["tech"])],
+                *(["Certifications", *certifications] if certifications else [])]
     return document(content), expected
 
 
@@ -209,7 +276,7 @@ def chrome_options():
     return {}
 
 
-def render_pdf(markup, expected, pages, links=None):
+def render_pdf(markup, expected, pages=None, links=None):
     from playwright.sync_api import Error, sync_playwright
     from pypdf import PdfReader
 
@@ -222,9 +289,9 @@ def render_pdf(markup, expected, pages, links=None):
                 page.emulate_media(media="print")
                 page.set_viewport_size({"width": 816, "height": 1056})
                 page.set_content(markup, wait_until="load")
-                clipped = page.locator(".sheet").evaluate_all(
-                    "sheets => sheets.some(sheet => sheet.scrollHeight > sheet.clientHeight + 1 || "
-                    "sheet.scrollWidth > sheet.clientWidth + 1)"
+                clipped = page.locator(".sheet, .resume").evaluate_all(
+                    "documents => documents.some(doc => doc.scrollWidth > doc.clientWidth + 1 || "
+                    "(doc.classList.contains('sheet') && doc.scrollHeight > doc.clientHeight + 1))"
                 )
                 file = page.pdf(prefer_css_page_size=True, print_background=True)
             finally:
@@ -232,8 +299,11 @@ def render_pdf(markup, expected, pages, links=None):
     except (OSError, Error) as exc:
         raise InputError("Chromium could not render the document. Check the local browser setup.") from exc
     reader = PdfReader(io.BytesIO(file))
-    extracted = norm(" ".join(page.extract_text() for page in reader.pages))
-    if clipped or len(reader.pages) != pages or any(norm(value) not in extracted for value in expected if norm(value)):
+    page_text = [page.extract_text() for page in reader.pages]
+    extracted = norm(" ".join(page_text))
+    if (clipped or not page_text or any(not value.strip() for value in page_text)
+            or (pages is not None and len(page_text) != pages)
+            or any(norm(value) not in extracted for value in expected if norm(value))):
         raise InputError("Document validation failed. Check page count, clipping, and selectable text.")
     actual = set()
     for page in reader.pages:
@@ -275,7 +345,12 @@ def demo_source():
                                                         "dates": "01 January 2020 – Present"}],
         "education": {"university": "Example University", "college": "Example College", "location": "Example City",
                       "dates": "2016–2019", "degree": "Bachelor of Science (Computing)"},
-        "languages": "", "possible_links": {},
+        "possible_links": {},
+        "details": {"summary": ["Builds frontend interfaces with JavaScript, HTML and CSS.",
+                                "Works on web accessibility and responsive design."],
+                    "work": [["Implemented interactive features with JavaScript.",
+                              "Maintained CSS for responsive layouts and supported web accessibility."]],
+                    "projects": [], "certifications": []},
     }
 
 
@@ -295,17 +370,21 @@ class Documents:
         current = approval if approval.get("fingerprint") == source["fingerprint"] else {}
         return {"source": {key: source[key] for key in ("fingerprint", "master_checks", "possible_links",
                                                          "roles", "education", "production", "knowledge")},
-                "review": list(RULES), "preview": current, "approved": current.get("approved", False)}
+                "review": list(RULES), "preview": current, "approved": current.get("approved", False),
+                "baseline_summary": resume_variant(source)[0]["summary"],
+                "work_bullet_count": sum(map(len, source["details"]["work"])), "example_jd": EXAMPLE_JD,
+                "selected_links": [key for key, value in approval.get("links", {}).items()
+                                   if source["possible_links"].get(key) == value]}
 
     def preview(self, data):
         source = read_source(self.profile)
         links = selected_links(source, data.get("links", []))
-        baseline = source["production"]
-        tailored = list(reversed(baseline))
+        baseline, _ = resume_variant(source)
+        tailored, _ = resume_variant(source, "tailor", EXAMPLE_JD, EXAMPLE_JD.splitlines()[:1])
         renders = []
-        for kind, skills in (("baseline-preview", baseline), ("tailored-preview", tailored)):
-            markup, expected = resume_html(source, skills, links)
-            renders.append((kind, render_pdf(markup, expected, 2, links)))
+        for kind, variant in (("baseline-preview", baseline), ("tailored-preview", tailored)):
+            markup, expected = resume_html(source, variant, links)
+            renders.append((kind, render_pdf(markup, expected, links=links)))
         with self.store.connection(write=True) as db:
             if read_source(self.profile)["fingerprint"] != source["fingerprint"]:
                 raise Conflict("The source documents changed during rendering. Generate previews again.")
@@ -313,8 +392,8 @@ class Documents:
             if old.get("approved") and old.get("fingerprint") == source["fingerprint"] and old.get("links") == links:
                 return old
             # Remove only superseded standalone preview records.
-            db.execute("DELETE FROM artifacts WHERE package_id IS NULL")
             ids = {kind: self.save_artifact(db, None, kind, content) for kind, content in renders}
+            db.execute("DELETE FROM artifacts WHERE package_id IS NULL AND id NOT IN (?,?)", tuple(ids.values()))
             review = {"fingerprint": source["fingerprint"], "artifacts": ids, "links": links,
                       "approved": False, "created_at": self.store.now(), "template_version": TEMPLATE_VERSION}
             db.execute("INSERT OR REPLACE INTO profile_approval VALUES(1,?)", (json_text(review),))
@@ -337,6 +416,69 @@ class Documents:
         return db.execute("INSERT INTO artifacts(package_id,kind,hash,bytes) VALUES(?,?,?,?)",
                           (package_id, kind, digest(content), content)).lastrowid
 
+    def selected_resume(self):
+        directory = self.profile.directory
+        if directory.is_symlink() or directory.is_junction():
+            raise InputError("Keep the selected resume in the private profile folder.")
+        candidates = [path for path in directory.glob("*.pdf")
+                      if "senior" in path.stem.casefold() and "dev" in path.stem.casefold()
+                      and "cover" not in path.stem.casefold()]
+        if len(candidates) != 1:
+            raise InputError("Start Agent needs exactly one Senior Developer PDF in the private profile folder.")
+        path = candidates[0]
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > 15_000_000:
+            raise InputError("The selected resume must be a regular local PDF.")
+        content = path.read_bytes()
+        if not content.startswith(b"%PDF-"):
+            raise InputError("The selected resume is not a PDF.")
+        return content
+
+    def prepare_original(self, job_id, run_id, checksum):
+        with self.store.connection(write=True) as db:
+            run = db.execute("SELECT 1 FROM runs WHERE id=? AND status='RUNNING' AND deadline>?",
+                             (run_id, self.store.now())).fetchone()
+            if not run:
+                raise Conflict("Run paused or stopped.")
+            job = self.store.get_job(db, job_id, False)
+            if (job["status"] not in {"MATCHED", "READY_FOR_REVIEW", "PREPARING"}
+                    or job["sponsorship"] != "CONFIRMED" or job["closed"]
+                    or job["score"] < self.store.preferences["review_threshold"]
+                    or db.execute("SELECT 1 FROM flags WHERE job_id=? AND acknowledged=0", (job_id,)).fetchone()):
+                return
+            snapshot_id = db.execute("SELECT max(id) FROM snapshots WHERE job_id=?", (job_id,)).fetchone()[0]
+            if job["status"] != "MATCHED":
+                previous = db.execute("SELECT mode,snapshot_id,content FROM packages WHERE job_id=? ORDER BY id DESC LIMIT 1",
+                                      (job_id,)).fetchone()
+                if not previous or previous["mode"] != "original":
+                    return
+                if (previous["snapshot_id"] == snapshot_id and
+                        json.loads(previous["content"])["source_fingerprint"] == checksum):
+                    return
+            evaluation = json.loads(job["evaluation"])
+            if evaluation["hard_exclusions"]:
+                return
+            try:
+                resume = self.selected_resume()
+            except (InputError, OSError):
+                resume = b""
+            if not resume or digest(resume) != checksum:
+                self.store.flag(db, job_id, "RESUME_CHANGED", "The selected PDF changed during the run.",
+                                action="Check the selected resume and start a new run", origin="preparation")
+                db.execute("UPDATE jobs SET status='FLAGGED' WHERE id=?", (job_id,))
+                return
+            skills = ", ".join(evaluation["matched_skills"])
+            reason = "Vacancy sponsorship is confirmed. " + (f"Matched skills: {skills}." if skills else
+                                                             f"The title matches the reviewed role scope (score {job['score']}).")
+            content = {"resume_mode": "original", "source_fingerprint": checksum, "reason": reason,
+                       "cover_letter": "", "run_id": run_id}
+            package_id = db.execute(
+                "INSERT INTO packages(job_id,snapshot_id,created_at,mode,content,approved) VALUES(?,?,?,?,?,1)",
+                (job_id, snapshot_id, self.store.now(), "original", json_text(content)),
+            ).lastrowid
+            self.save_artifact(db, package_id, "resume", resume)
+            db.execute("UPDATE jobs SET status='READY_FOR_REVIEW' WHERE id=?", (job_id,))
+            self.store.event(db, job_id, "PACKAGE_PREPARED", package_id=package_id, run_id=run_id)
+
     def prepare(self, job_id, demo, data):
         mode = data.get("mode", "smart")
         if mode not in {"default", "smart", "tailor"}:
@@ -344,17 +486,19 @@ class Documents:
         source = demo_source() if demo else read_source(self.profile)
         with self.store.connection() as db:
             job = self.store.get_job(db, job_id, demo)
-            snapshot = db.execute("SELECT id FROM snapshots WHERE job_id=? ORDER BY id DESC LIMIT 1", (job_id,)).fetchone()
+            snapshots = db.execute("SELECT id,payload FROM snapshots WHERE job_id=? ORDER BY id DESC", (job_id,)).fetchall()
+            snapshot = snapshots[0]
+            description = next((entry["description"] for row in snapshots
+                                if (entry := json.loads(row["payload"]))["description"].strip()), "")
             approval = self.approval(db) if not demo else {}
             evaluation = self.ensure_preparable(job)
         approved = bool(approval.get("approved") and approval["fingerprint"] == source["fingerprint"])
-        links = approval.get("links", {}) if approved else {}
-        skills = source["production"]
-        selected = evaluation["matched_skills"]
-        reordered = sorted(skills, key=lambda item: item not in selected)
-        use_tailor = mode == "tailor" or (mode == "smart" and reordered != skills)
-        markup, expected = resume_html(source, reordered if use_tailor else skills, links)
-        resume = render_pdf(markup, expected, 2, links)
+        links = approval.get("links", {}) if approval.get("fingerprint") == source["fingerprint"] else {}
+        variant, changes = resume_variant(source, mode, description, evaluation["required"])
+        baseline, _ = resume_variant(source)
+        use_tailor = variant != baseline
+        markup, expected = resume_html(source, variant, links)
+        resume = render_pdf(markup, expected, links=links)
         needs_sponsor = self.profile.facts(demo)["needs_sponsor"](job["country"])
         letter = cover_letter(source, job, evaluation, needs_sponsor)
         pdf = None
@@ -363,9 +507,9 @@ class Documents:
             pdf = render_pdf(document(f'<section class="sheet letter">{blocks}</section>'),
                              [job["title"], job["employer"], source["name"]], 1)
         content = {"resume_mode": "tailored" if use_tailor else "baseline",
-                   "reason": "Matched verified skills appear first." if use_tailor else "The baseline order is suitable.",
-                   "added": [], "removed": [], "skill_order": reordered if use_tailor else skills,
-                   "baseline_skill_order": skills, "cover_letter": letter,
+                   "reason": changes["reason"], "tailoring": changes, "summary": variant["summary"],
+                   "skill_order": variant["skill_order"], "display_skills": variant["skills"], "skill_groups": variant["skill_groups"],
+                   "baseline_skill_order": source["production"], "cover_letter": letter,
                    "template_version": TEMPLATE_VERSION, "source_fingerprint": source["fingerprint"]}
         with self.store.connection(write=True) as db:
             current = self.store.get_job(db, job_id, demo)
@@ -406,7 +550,7 @@ class Documents:
                 "SELECT id,kind,hash FROM artifacts WHERE package_id=?", (package["id"],))]
         return dict(package) | {"content": json.loads(package["content"]), "artifacts": artifacts}
 
-    def artifact(self, artifact_id, demo):
+    def artifact(self, artifact_id, demo, *, download=False):
         with self.store.connection() as db:
             row = db.execute("""
                 SELECT a.* FROM artifacts a LEFT JOIN packages p ON p.id=a.package_id
@@ -415,4 +559,13 @@ class Documents:
                 """, (artifact_id, int(demo), int(demo))).fetchone()
             if not row or digest(row["bytes"]) != row["hash"]:
                 raise LookupError
-            return row["kind"], row["bytes"]
+            kind = row["kind"]
+            if not download:
+                return kind, row["bytes"]
+            filename = f"{kind}.pdf"
+            if row["package_id"] is None and kind in PREVIEW_FILENAMES:
+                approval = self.approval(db)
+                version = approval.get("template_version")
+                if type(version) is int and approval.get("artifacts", {}).get(kind) == artifact_id:
+                    filename = f"{PREVIEW_FILENAMES[kind]}-v{version}.pdf"
+            return filename, row["bytes"]

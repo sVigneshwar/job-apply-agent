@@ -57,6 +57,24 @@ class LocalTest(unittest.TestCase):
         self.assertEqual(date_bounds("today", now=NOW), ("2026-12-01T18:30:00Z", "2026-12-02T18:30:00Z"))
         self.assertEqual(job_date("2026-12-01T14:00:00+01:00"), "2026-12-01T13:00:00Z")
 
+    def test_date_sort_page_sizes_and_multiple_job_sites(self):
+        providers = ["linkedin", "lever", "indeed"]
+        for i in range(1, 26):
+            self.store.import_job(JOB | {"requisition": str(i), "url": f"https://example.com/jobs/{i}",
+                                         "provider": providers[(i - 1) % len(providers)],
+                                         "posted_date": f"2026-11-{i:02}" if i < 25 else ""})
+        for size, expected in (("10", 10), ("20", 20), ("50", 25), ("all", 25)):
+            self.assertEqual(len(self.store.list_jobs({"page_size": size}, False)["jobs"]), expected)
+        self.assertEqual(len(self.store.list_jobs({"page": "3"}, False)["jobs"]), 5)
+        filters = {"provider": ["linkedin", "indeed"], "date_field": "posted", "page_size": "all"}
+        ascending = self.store.list_jobs(filters | {"sort": "date_asc"}, False)["jobs"]
+        descending = self.store.list_jobs(filters | {"sort": "date_desc"}, False)["jobs"]
+        self.assertEqual({job["provider"] for job in ascending}, {"linkedin", "indeed"})
+        self.assertEqual(ascending[0]["requisition"], "1")
+        self.assertEqual(descending[0]["requisition"], "24")
+        self.assertEqual(ascending[-1]["requisition"], "25")
+        self.assertEqual(descending[-1]["requisition"], "25")
+
     def test_loopback_origin_and_static_routes(self):
         with LocalServer(self.store, 0) as server:
             worker = threading.Thread(target=server.serve_forever)

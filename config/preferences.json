@@ -1,7 +1,7 @@
 {
   "fresh_days": 7,
   "maximum_age_days": 14,
-  "run_minutes": 120,
+  "run_minutes": 60,
   "weights": {"technical": 30, "sponsorship": 30, "experience": 15, "freshness": 10, "location": 10, "role": 5},
   "high_priority": 85,
   "review_threshold": 70

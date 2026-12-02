@@ -26,13 +26,16 @@ class Tracking:
                 raise Conflict("Resolve eligibility or availability before handoff.")
             verified_destination = db.execute("SELECT 1 FROM snapshots WHERE job_id=? AND url=? "
                                               "AND json_extract(payload,'$.employer_verified')=1", (job_id, job["url"])).fetchone()
-            if not demo and (not package["approved"] or not approval.get("approved") or not verified_destination
-                             or not job["url"]):
+            if not demo and (not package["approved"] or not verified_destination or not job["url"]):
                 raise Conflict("Review the employer URL and approve the current resume before handoff.")
             if not demo:
-                fingerprint = read_source(self.profile)["fingerprint"]
-                if (fingerprint != approval["fingerprint"]
-                        or fingerprint != json.loads(package["content"])["source_fingerprint"]):
+                if package["mode"] == "original":
+                    fingerprint = digest(self.documents.selected_resume())
+                else:
+                    fingerprint = read_source(self.profile)["fingerprint"]
+                    if not approval.get("approved") or fingerprint != approval.get("fingerprint"):
+                        raise Conflict("Approve the current profile or regenerate the package.")
+                if fingerprint != json.loads(package["content"])["source_fingerprint"]:
                     raise Conflict("Approve the current profile or regenerate the package.")
             if db.execute("SELECT 1 FROM applications WHERE job_id=?", (job_id,)).fetchone():
                 raise Conflict("An application record already exists. Review its outcome.")
@@ -75,13 +78,15 @@ class Tracking:
             raise InputError("An application confirmation date cannot be in the future.")
         archive = self.archived_payload(db, job, data, recorded)
         status = {"submitted": "SUBMITTED", "unconfirmed": "SUBMISSION_UNKNOWN", "failed": "FAILED"}[action]
+        if not archive.get("reason"):
+            archive["reason"] = "Manual application confirmed" if action == "submitted" else "Manual application outcome recorded"
         db.execute("""
             INSERT INTO applications(job_id,package_id,evidence,recorded_at,payload,outcome) VALUES(?,?,?,?,?,?)
             ON CONFLICT(job_id) DO UPDATE SET evidence=excluded.evidence,recorded_at=excluded.recorded_at,
             payload=excluded.payload,outcome=excluded.outcome,package_id=excluded.package_id
             """, (job_id, archive["package_id"], evidence, self.store.now(), json_text(archive), status))
         db.execute("UPDATE jobs SET status=?,applied_at=?,channel=? WHERE id=?", (status, applied, channel, job_id))
-        self.store.event(db, job_id, status, package_id=archive["package_id"])
+        self.store.event(db, job_id, status, package_id=archive["package_id"], url=job["url"], reason=archive["reason"])
         return {"saved": True}
 
     def archived_payload(self, db, job, data, recorded):
@@ -101,6 +106,7 @@ class Tracking:
             raise InputError("Choose the cover letter format that you used.")
         artifacts = []
         cover_text = None
+        content = json.loads(package["content"]) if package else {}
         if package:
             artifacts = [dict(row) for row in db.execute(
                 "SELECT id,kind,hash FROM artifacts WHERE package_id=?", (package_id,))
@@ -109,7 +115,9 @@ class Tracking:
                 raise InputError("That package has no cover letter attachment.")
             if format_ == "text":
                 cover_text = (text_field(data, "cover_letter_used", 6000, exact=True)
-                              or json.loads(package["content"])["cover_letter"])
+                              or content.get("cover_letter"))
+                if not cover_text:
+                    raise InputError("Enter the cover letter text used for this application.")
         elif format_ == "text":
             cover_text = text_field(data, "cover_letter_used", 6000, required=True, exact=True)
         answers = data.get("screening", [])
@@ -126,6 +134,7 @@ class Tracking:
         if len({row["field"] for row in responses}) != len(responses):
             raise InputError("Archive each screening question type once.")
         return {"package_id": package_id, "letter_format": format_, "cover_letter": cover_text,
+                "reason": content.get("reason", ""),
                 "artifacts": artifacts, "answers": responses, "externally_prepared": not bool(package)}
 
     def summary(self, job_id, demo):

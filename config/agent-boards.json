@@ -1,0 +1,13 @@
+[
+  {
+    "site": "lodgify",
+    "employer": "Lodgify",
+    "country": "Spain",
+    "region": "global",
+    "employer_careers_url": "https://www.lodgify.com/careers/",
+    "permission_url": "https://github.com/lever/postings-api#sites",
+    "checked_on": "2026-12-01",
+    "public_read_approved": true,
+    "locations": ["Spain", "Barcelona", "Barcelona - Cataluña", "Barcelona, Spain"]
+  }
+]

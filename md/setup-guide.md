@@ -16,10 +16,11 @@ Document rendering and the demo browser assistant use locally installed Chrome o
 
 ## First run
 
-1. Turn on **Demo mode** and choose **Load demo jobs**. Open a job, inspect its flags and evidence, and prepare a package to try the workflow with synthetic data.
-2. Turn off demo mode. Open **Profile & documents**, review the reconciled facts, and download the baseline and tailoring PDFs. Regenerate them if you want to include verified professional links. Approve the facts and both layouts once you have reviewed them. The original masters stay in the private profile directory.
-3. Use **Discovery** to review and start a manual dry run. Search using the displayed query, import a posting with **Import job**, and work through the **Review** queue. A downloaded official UK sponsor register can be imported from Discovery. A register match supports employer capability. Verify sponsorship for the individual vacancy.
-4. Prepare documents for a reviewed job, verify the employer portal and current vacancy status, then use the manual handoff. Only select screening answers for the archive when you actually disclosed them. Save confirmation evidence or record an uncertain outcome under **Applications**.
+1. In **Pipeline** with Demo mode off, check the boards shown next to **Start Agent**. Click it to start the 60-minute run and open the local dashboard in a fresh Chrome session. Discovery continues in the local server even if you close the Chrome window. Use **Stop** to end it early. The worker checks approved boards when it starts and every 15 minutes until the deadline.
+2. Use **Open sign-in window** to sign in manually to LinkedIn, Indeed, Glassdoor, SEEK, or EURES. The regular Chrome window keeps its own profile under ignored `data/`. The reviewed public board scan runs without credentials.
+3. Use the pipeline's date field and sort direction, **Job site** checkboxes, and 10, 20, 50 or **All** rows. Open a posting or job detail for evidence. Check **Discovery** for source coverage and **Review** for missing facts or restrictions.
+4. A verified job that clears the match and eligibility checks gets the existing private Senior Developer PDF. Download it from the job package, verify the current vacancy and submit manually. Record the outcome with confirmation evidence under **Applications**. The optional **Profile & documents** tools remain available for previewing and generating documents separately.
+5. To try the synthetic workflow, turn on **Demo mode** and choose **Load demo jobs**. Open a job and inspect the flags and package in the local mock form.
 
 Real and demo records are isolated. The dashboard writes to ignored `data/`. Generated PDF copies and exact application archives remain local. General HTTP logs omit request bodies and screening values. CSV and JSON job exports omit job descriptions, confirmation receipts, and compensation. Keep exports and downloaded materials private.
 
@@ -32,4 +33,4 @@ node --check assets/js/app.js
 node --check assets/js/features.js
 ```
 
-The tests use synthetic postings and disposable SQLite databases. Browser tests exercise the local dashboard and mock portal. Provider tests use mocked responses. The live workspace requires your own board review, explicit run approval and manual application submission. Provider extension instructions are in [source policy](source-policy.md).
+The automated tests use synthetic postings and disposable SQLite databases. Browser tests exercise the local dashboard and mock portal. See [implementation status](implementation-status.md) for live read checks and [source policy](source-policy.md) for approved coverage and extension instructions.

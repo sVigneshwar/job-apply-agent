@@ -25,6 +25,7 @@
       <header class="topbar">
         <span id="location">Workspace</span>
         <div class="row">
+          <span id="run-clock" role="status" hidden></span>
           <label class="toggle"><input id="demo" type="checkbox"> Demo mode</label>
           <button id="stop-run" class="danger" hidden>Stop run</button>
         </div>
@@ -41,12 +42,19 @@
           </div>
           <p id="demo-banner" class="notice" hidden>Demo workspace. Records here are synthetic and separate from your jobs.</p>
           <p id="feedback" role="status" class="feedback" hidden></p>
+          <section id="agent-controls" class="panel" aria-label="Run controls">
+            <p id="agent-scope">Loading reviewed sources…</p>
+            <div class="row">
+              <button id="start-agent" class="primary" disabled>Start Agent</button>
+              <button id="open-sign-in" class="secondary">Open sign-in window</button>
+            </div>
+          </section>
           <div id="job-view">
             <div id="counters" class="counters" aria-label="Filtered pipeline counts"></div>
             <section class="panel records" aria-label="Jobs">
               <form id="filters" class="filters">
                 <label class="search">Search<input name="keyword" type="search" placeholder="Job title, employer or keyword"></label>
-                <label>Source<select name="provider" data-providers><option value="">Any source</option></select></label>
+                <details class="site-filter"><summary>Job site</summary><fieldset id="site-filters"><legend>Select job sites</legend></fieldset></details>
                 <label>Country<select name="country" data-countries><option value="">Any country</option></select></label>
                 <label>Status<select name="status" id="statuses"><option value="">Any status</option></select></label>
                 <details>
@@ -62,7 +70,7 @@
                     <label>Minimum score<input name="min_score" type="number" min="0" max="100"></label>
                     <label>City<input name="city"></label><label>Role<input name="role"></label>
                     <label>Channel<input name="channel"></label><label>Run ID<input name="run" type="number" min="1"></label>
-                    <label>Sort by<select name="sort"><option value="newest">Newest discovered</option><option value="score">Highest score</option><option value="posted">Newest posted</option><option value="oldest">Oldest discovered</option></select></label>
+                    <label>Sort by<select name="sort"><option value="date_desc">Newest date first</option><option value="date_asc">Oldest date first</option><option value="score">Highest score</option></select></label>
                     <label class="toggle"><input name="unknown_date" value="1" type="checkbox"> Unknown date only</label>
                   </div>
                 </details>
@@ -74,14 +82,14 @@
               </div>
               <div class="table-wrap">
                 <table>
-                  <thead><tr><th scope="col" id="select-jobs" hidden>Select</th><th scope="col">Role / Employer</th><th scope="col">Location</th><th scope="col">Sponsorship</th><th scope="col">Score</th><th scope="col">Status</th><th scope="col">Dates</th><th scope="col">Source</th></tr></thead>
+                  <thead><tr><th scope="col" id="select-jobs" hidden>Select</th><th scope="col">Role / Employer</th><th scope="col">Location</th><th scope="col">Sponsorship</th><th scope="col">Score</th><th scope="col">Outcome</th><th scope="col">Reason</th><th scope="col">Dates</th><th scope="col">Job site</th><th scope="col">Posting</th></tr></thead>
                   <tbody id="jobs"></tbody>
                 </table>
               </div>
               <div id="empty" class="empty" hidden><strong>No jobs to show</strong><p>Import a posting or change the current filters.</p></div>
               <footer class="table-footer">
                 <span id="page-summary"></span>
-                <div class="row"><a id="export-csv" class="subtle-link">CSV</a><a id="export-json" class="subtle-link">JSON</a><button id="previous" class="secondary">Previous</button><button id="next" class="secondary">Next</button></div>
+                <div class="row"><label>Rows per page<select id="rows-per-page"><option value="10">10</option><option value="20">20</option><option value="50">50</option><option value="all">All</option></select></label><a id="export-csv" class="subtle-link">CSV</a><a id="export-json" class="subtle-link">JSON</a><button id="previous" class="secondary">Previous</button><button id="next" class="secondary">Next</button></div>
               </footer>
             </section>
             <details class="panel breakdown"><summary>Country and source breakdown</summary><div id="breakdown"></div></details>

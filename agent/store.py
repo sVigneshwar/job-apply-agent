@@ -72,7 +72,7 @@ class Store:
             (job_id, origin, code, explanation, evidence, confidence, action, self.now()),
         )
 
-    def import_job(self, data, demo=False, run_id=None):
+    def import_job(self, data, demo=False, run_id=None, *, trusted_public_board=False):
         entry = {key: text_field(data, key, required=key in {"employer", "title", "country"})
                  for key in ("employer", "title", "country", "city", "requisition", "posted_date", "updated_date")}
         entry["url"] = web_url(text_field(data, "url", 2048))
@@ -84,6 +84,8 @@ class Store:
         entry["closed"] = data.get("closed") is True
         entry["employer_verified"] = data.get("employer_verified") is True
         entry["evidence_reviewed"] = data.get("evidence_reviewed") is True and entry["employer_verified"]
+        if trusted_public_board and not demo and entry["provider"] == "lever" and entry["employer_verified"]:
+            entry["verified_board"] = True
         entry["url"] = web_url(entry["url"])
         canonical = canonical_url(entry["url"])
         employer_key = norm(entry["employer"])
@@ -172,8 +174,14 @@ class Store:
                 clauses.append(f"j.{key}=? COLLATE NOCASE")
                 args.append(filters[key])
         if filters.get("provider"):
-            clauses.append("EXISTS(SELECT 1 FROM snapshots s WHERE s.job_id=j.id AND s.provider=?)")
-            args.append(filters["provider"])
+            providers = filters["provider"]
+            if isinstance(providers, str):
+                providers = [providers]
+            if not isinstance(providers, list) or any(provider not in self.providers for provider in providers):
+                raise InputError("Choose valid job sites.")
+            binds = ",".join("?" for _ in providers)
+            clauses.append(f"EXISTS(SELECT 1 FROM snapshots s WHERE s.job_id=j.id AND s.provider IN ({binds}))")
+            args.extend(providers)
         if filters.get("keyword"):
             term = filters["keyword"].strip()
             clauses.append("(instr(lower(j.title),lower(?))>0 OR instr(lower(j.employer),lower(?))>0 OR "
@@ -220,16 +228,29 @@ class Store:
     def list_jobs(self, filters, demo, export=False):
         where, args = self._query(filters, demo)
         order = SORTS.get(filters.get("sort"), SORTS["newest"])
+        if filters.get("sort") in {"date_asc", "date_desc"}:
+            field = DATE_FIELDS[filters.get("date_field", "discovered")]
+            direction = "ASC" if filters["sort"] == "date_asc" else "DESC"
+            order = f"j.{field} IS NULL, j.{field} {direction}, j.id {direction}"
         page = self._integer(filters.get("page", "1"), 1, 1_000_000)
-        page_size = 25
-        limit = "" if export else f" LIMIT {page_size} OFFSET {(page - 1) * page_size}"
+        size = filters.get("page_size", "10")
+        if size not in {"10", "20", "50", "all"}:
+            raise InputError("Choose 10, 20, 50, or All jobs per page.")
+        page_size = 0 if size == "all" else int(size)
+        if not page_size:
+            page = 1
+        limit = "" if export or not page_size else f" LIMIT {page_size} OFFSET {(page - 1) * page_size}"
         fields = ("j.id,j.employer,j.title,j.country,j.city,j.provider,j.url,j.requisition,j.posted_at,j.posted_date,"
                   "j.discovered_at,j.checked_at,j.applied_at,j.interview_at,j.updated_at,j.updated_date,"
                   "j.sponsorship,j.score,j.status,j.channel")
         with self.connection() as db:
             db.execute("BEGIN")
             rows = db.execute(f"""SELECT {fields},
-                (SELECT f.code FROM flags f WHERE f.job_id=j.id AND f.acknowledged=0 ORDER BY f.id LIMIT 1) flag
+                (SELECT f.code FROM flags f WHERE f.job_id=j.id AND f.acknowledged=0 ORDER BY f.id LIMIT 1) flag,
+                COALESCE((SELECT NULLIF(json_extract(a.payload,'$.reason'),'') FROM applications a WHERE a.job_id=j.id),
+                         (SELECT f.explanation FROM flags f WHERE f.job_id=j.id AND f.acknowledged=0 ORDER BY f.id LIMIT 1),
+                         (SELECT json_extract(p.content,'$.reason') FROM packages p WHERE p.job_id=j.id ORDER BY p.id DESC LIMIT 1),
+                         json_extract(j.evaluation,'$.priority')) reason
                 FROM jobs j WHERE {where} ORDER BY {order}{limit}""", args).fetchall()
             count = db.execute(f"SELECT count(*) FROM jobs j WHERE {where}", args).fetchone()[0]
             counts = dict.fromkeys(COUNTER_STATES, 0)

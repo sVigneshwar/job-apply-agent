@@ -101,7 +101,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             parts = urlsplit(self.path)
-            query = {key: values[-1] for key, values in parse_qs(parts.query, max_num_fields=40).items()}
+            query = {key: (values if key == "provider" else values[-1])
+                     for key, values in parse_qs(parts.query, max_num_fields=60).items()}
             demo = query.get("demo") == "1"
             path = parts.path
             store = self.server.store

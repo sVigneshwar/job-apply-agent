@@ -62,6 +62,12 @@ def board_permission(raw, today):
                 raise ValueError
     except ValueError as exc:
         raise InputError("The Lever board permission entry is invalid.") from exc
+    locations = raw.get("locations", [])
+    if (not isinstance(locations, list) or len(locations) > 50
+            or any(not isinstance(value, str) or not norm(value) or len(value) > 300 for value in locations)):
+        raise InputError("The Lever board location scope is invalid.")
+    if locations:
+        board["locations"] = [norm(value) for value in locations]
     return board | {"id": board["region"] + ":" + board["site"], "terms": LEVER_POLICY}
 
 
@@ -136,6 +142,8 @@ class LeverReader:
         location = categories.get("location", "") if isinstance(categories, dict) else ""
         if not isinstance(location, str):
             location = ""
+        if board.get("locations") and norm(location) not in board["locations"]:
+            return None
         return {"employer": board["employer"], "country": board["country"], "title": html.unescape(title),
                 "requisition": requisition, "provider": "lever", "url": posted_url,
                 "description": "\n\n".join(components), "employer_verified": True,
@@ -143,15 +151,18 @@ class LeverReader:
 
 
 class Runs:
-    def __init__(self, store, permission_file=None, reader=None):
+    def __init__(self, store, permission_file=None, reader=None, prepare=None):
         self.store = store
         self.permission_file = permission_file or ROOT / "private" / "provider-permissions.local.json"
         self.reader = reader or LeverReader()
+        self.prepare = prepare
+        self.use_reviewed_defaults = permission_file is None
         self.countries = load_config("countries")
         self.keywords = load_config("keywords")
         self.workers = {}
         self.closing = False
         self.lock = threading.Lock()
+        self.wake = threading.Event()
         with self.store.connection(write=True) as db:
             self.expire(db)
             db.execute("UPDATE runs SET status='PAUSED',updated_at=? WHERE status='RUNNING'", (self.store.now(),))
@@ -166,7 +177,7 @@ class Runs:
                 raise InputError("The provider permission file must be local to the project.")
             entries = json.loads(self.permission_file.read_text(encoding="utf-8-sig"))
         except FileNotFoundError:
-            return {"boards": [], "notice": ""}
+            entries = load_config("agent-boards") if self.use_reviewed_defaults else []
         except (ValueError, OSError):
             return {"boards": [], "notice": "The Lever permissions file is invalid. Review provider configuration."}
         if not isinstance(entries, list):
@@ -213,10 +224,24 @@ class Runs:
         db.execute("UPDATE runs SET status='TIMED_OUT',updated_at=?,ended_at=? "
                    "WHERE status IN ('RUNNING','PAUSED') AND deadline<=?", (now, now, now))
 
-    def start(self, demo, data):
+    def agent_scope(self):
+        boards = self.options()["boards"]
+        return {"mode": "agent", "providers": ["lever"], "countries": sorted({board["country"] for board in boards}),
+                "roles": self.keywords["roles"], "minutes": 60, "submission_cap": 0, "boards": boards,
+                "domains": sorted({"api.eu.lever.co" if board["region"] == "eu" else "api.lever.co" for board in boards})}
+
+    def start(self, demo, data, *, resume_hash=None):
         if data.get("approved") is not True:
             raise InputError("Review and approve the run scope.")
-        scope = self.scope(data)
+        autonomous = resume_hash is not None
+        scope = self.agent_scope() if autonomous else self.scope(data)
+        if autonomous:
+            if demo or not scope["boards"]:
+                raise InputError("Start Agent needs a reviewed public employer board in the live workspace.")
+            loaded = [board["id"] for board in scope["boards"]]
+            if data.get("boards") != loaded:
+                raise Conflict("The reviewed board list changed. Refresh the run scope before starting.")
+            scope["resume_hash"] = resume_hash
         if demo and scope["boards"]:
             raise InputError("Demo runs use local data only.")
         with self.store.connection(write=True) as db:
@@ -235,15 +260,16 @@ class Runs:
             run_id = db.execute("INSERT INTO runs(demo,status,start_at,deadline,updated_at,scope) VALUES(?,?,?,?,?,?)",
                                 (int(demo), "RUNNING", now, deadline, now, json_text(scope))).lastrowid
             tasks = [{"kind": "lever", "provider": "lever", "country": board["country"], "board": board,
-                      "roles": scope["roles"]}
-                     for board in scope["boards"]]
-            for role_index, role in enumerate(roles):
-                for country_index, country in enumerate(countries):
-                    term = phrases[(index + role_index + country_index) % len(phrases)]
-                    for provider in providers:
-                        for variant in (f'"{role}" {country}', f'"{role}" "{term}" {country}'):
-                            tasks.append({"kind": "manual", "provider": provider, "country": country,
-                                          "keyword": role, "query": variant})
+                      "roles": scope["roles"], "not_before": stamp(self.store.clock() + timedelta(minutes=offset))}
+                     for offset in (range(0, 60, 15) if autonomous else (0,)) for board in scope["boards"]]
+            if not autonomous:
+                for role_index, role in enumerate(roles):
+                    for country_index, country in enumerate(countries):
+                        term = phrases[(index + role_index + country_index) % len(phrases)]
+                        for provider in providers:
+                            for variant in (f'"{role}" {country}', f'"{role}" "{term}" {country}'):
+                                tasks.append({"kind": "manual", "provider": provider, "country": country,
+                                              "keyword": role, "query": variant})
             db.executemany("INSERT INTO run_tasks(run_id,position,task) VALUES(?,?,?)",
                            ((run_id, i, json_text(task)) for i, task in enumerate(tasks)))
         if scope["boards"]:
@@ -290,8 +316,10 @@ class Runs:
     def current(self):
         with self.store.connection(write=True) as db:
             self.expire(db)
-            row = db.execute("SELECT id,demo FROM runs WHERE status IN ('RUNNING','PAUSED')").fetchone()
-        return {"active_id": row["id"] if row else None, "demo": bool(row["demo"]) if row else False}
+            row = db.execute("SELECT id,demo,status,deadline FROM runs WHERE status IN ('RUNNING','PAUSED')").fetchone()
+        return {"active_id": row["id"] if row else None, "demo": bool(row["demo"]) if row else False,
+                "status": row["status"] if row else None, "deadline": row["deadline"] if row else None,
+                "now": self.store.now()}
 
     def action(self, demo, data):
         action = data.get("action")
@@ -322,6 +350,7 @@ class Runs:
                 self.finish(db, run_id)
             else:
                 raise Conflict("This action is unavailable for the current run status.")
+        self.wake.set()
         if action == "resume" and json.loads(row["scope"])["boards"]:
             self.launch_worker(run_id)
         return result
@@ -346,6 +375,7 @@ class Runs:
             workers = list(self.workers.values())
         with self.store.connection(write=True) as db:
             db.execute("UPDATE runs SET status='PAUSED',updated_at=? WHERE status='RUNNING'", (self.store.now(),))
+        self.wake.set()
         for worker in workers:
             worker.join(timeout=20)
 
@@ -362,18 +392,27 @@ class Runs:
                     row = db.execute("SELECT * FROM runs WHERE id=? AND status='RUNNING'", (run_id,)).fetchone()
                     if not row:
                         return
+                    scope = json.loads(row["scope"])
                     task = db.execute("""
                         SELECT * FROM run_tasks WHERE run_id=? AND status='PENDING'
-                        AND json_extract(task,'$.kind')='lever' ORDER BY position LIMIT 1
-                        """, (run_id,)).fetchone()
+                        AND json_extract(task,'$.kind')='lever'
+                        AND COALESCE(json_extract(task,'$.not_before'),'')<=? ORDER BY position LIMIT 1
+                        """, (run_id, self.store.now())).fetchone()
                     if not task:
-                        self.finish(db, run_id)
-                        return
-                    db.execute("UPDATE run_tasks SET status='READING' WHERE run_id=? AND position=?",
-                               (run_id, task["position"]))
+                        if scope["mode"] != "agent":
+                            self.finish(db, run_id)
+                            return
+                    else:
+                        db.execute("UPDATE run_tasks SET status='READING' WHERE run_id=? AND position=?",
+                                   (run_id, task["position"]))
+                if not task:
+                    self.wake.wait(1)
+                    self.wake.clear()
+                    continue
                 task_data = json.loads(task["task"])
                 board = task_data["board"]
-                state, detail = self.read_board(run_id, board, task_data.get("roles", self.keywords["roles"]))
+                state, detail = self.read_board(run_id, board, task_data.get("roles", self.keywords["roles"]),
+                                                scope.get("resume_hash"))
                 with self.store.connection(write=True) as db:
                     db.execute("UPDATE run_tasks SET status=?, detail=? WHERE run_id=? AND position=?",
                                (state, detail, run_id, task["position"]))
@@ -395,11 +434,12 @@ class Runs:
             if resume:
                 self.launch_worker(run_id)
 
-    def read_board(self, run_id, board, roles):
+    def read_board(self, run_id, board, roles, resume_hash=None):
         if board not in self.options()["boards"]:
             return "BLOCKED", "The employer board permission changed or was removed."
         count = 0
         read = 0
+        rejected = 0
         normalized = [norm(role).replace("front end", "frontend") for role in roles]
         try:
             for entry in self.reader.read(board, lambda: self.active(run_id)):
@@ -408,7 +448,17 @@ class Runs:
                 read += 1
                 title = norm(entry["title"]).replace("front end", "frontend")
                 if any(f" {role} " in f" {title} " or set(role.split()).issubset(title.split()) for role in normalized):
-                    self.store.import_job(entry, run_id=run_id)
+                    try:
+                        record = self.store.import_job(entry, run_id=run_id, trusted_public_board=resume_hash is not None)
+                    except InputError:
+                        if not self.active(run_id):
+                            raise Conflict("Run paused or stopped.")
+                        rejected += 1
+                        continue
+                    if resume_hash and self.prepare:
+                        if not self.active(run_id):
+                            raise Conflict("Run paused or stopped.")
+                        self.prepare(record["id"], run_id, resume_hash)
                     count += 1
         except Conflict:
             return "PENDING", "Read interrupted. Existing imports are retained."
@@ -418,4 +468,7 @@ class Runs:
             return "BLOCKED", "A provider posting did not pass validation."
         except Exception:
             return "BLOCKED", "The local provider operation failed."
-        return "CHECKED", f"{read} postings read, {count} matched the selected roles."
+        detail = f"{read} postings read, {count} matched the selected roles."
+        if rejected:
+            detail += f" {rejected} postings had invalid or conflicting records."
+        return "CHECKED", detail

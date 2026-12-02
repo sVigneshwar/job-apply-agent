@@ -3,7 +3,7 @@ from email import policy
 from email.parser import Parser
 
 from .answers import FIELDS, resolve_answer
-from .browser import BrowserSessions, portal
+from .browser import BrowserSessions, RunChrome, open_manual_sites, portal
 from .core import LOCAL, InputError, digest, json_text, text_field
 from .documents import Documents
 from .discovery import Runs
@@ -18,9 +18,10 @@ class Features:
         self.profile = profile or Profile()
         self.documents = Documents(store, self.profile)
         store.evaluator = Evaluator(store, self.profile)
-        self.runs = Runs(store)
+        self.runs = Runs(store, prepare=self.documents.prepare_original)
         self.tracking = Tracking(store, self.profile, self.documents)
         self.browser = BrowserSessions(store, self.documents)
+        self.run_chrome = RunChrome(store.path.parent)
 
     def route(self, request, path, job_match, demo, mutation, query):
         if not mutation and path == "/mock/application":
@@ -32,11 +33,24 @@ class Features:
             result = self.runs.start(demo, request.payload()) if mutation else self.runs.get(demo)
         elif path == "/api/runs/status" and not mutation:
             result = self.runs.current()
+            result["browser"] = self.run_chrome.status(result["active_id"])
+        elif path == "/api/agent/scope" and not mutation and not demo:
+            scope = self.runs.agent_scope()
+            result = {"boards": [{key: board[key] for key in ("id", "employer", "country")} for board in scope["boards"]],
+                      "minutes": scope["minutes"], "submission_cap": scope["submission_cap"]}
+        elif path == "/api/agent/start" and mutation and not demo:
+            result = self.runs.start(False, request.payload(), resume_hash=digest(self.documents.selected_resume()))
+            run_id = result["id"]
+            self.run_chrome.start(run_id, request.server.origin,
+                                  lambda: self.runs.current()["active_id"] == run_id)
+        elif path == "/api/manual-sign-in" and mutation and not demo:
+            result = open_manual_sites(self.store.path.parent, self.store.providers.values())
         elif path == "/api/emergency-stop" and mutation:
             active = self.runs.current()
             if active["active_id"]:
                 self.runs.action(active["demo"], {"id": active["active_id"], "action": "stop"})
             self.browser.stop()
+            self.run_chrome.stop()
             result = {"stopped": True}
         elif mutation and path == "/api/runs/plan":
             result = self.runs.scope(request.payload())
@@ -47,6 +61,8 @@ class Features:
             result = self.runs.action(demo, data)
             if data.get("action") == "stop" and demo:
                 self.browser.stop()
+            elif data.get("action") == "stop":
+                self.run_chrome.stop()
         elif path == "/api/browser":
             if mutation and demo:
                 self.browser.stop()
@@ -68,8 +84,8 @@ class Features:
         elif not mutation and path == "/api/screening-fields":
             result = FIELDS
         elif not mutation and (artifact := re.fullmatch(r"/api/artifacts/([1-9]\d{0,17})", path)):
-            kind, contents = self.documents.artifact(int(artifact[1]), demo)
-            request.response(200, contents, "application/pdf", f"{kind}.pdf")
+            filename, contents = self.documents.artifact(int(artifact[1]), demo, download=True)
+            request.response(200, contents, "application/pdf", filename)
             return
         elif mutation and path == "/api/jobs/review" and not job_match:
             result = self.bulk_review(demo, request.payload())

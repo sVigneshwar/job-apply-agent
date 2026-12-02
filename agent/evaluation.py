@@ -17,7 +17,8 @@ TECH = {
     "Design systems": r"\bdesign systems?\b", "Figma": r"\bFigma\b",
     "APIs": r"\b(?:REST(?:ful)?|APIs?)\b", "React": r"\bReact(?:\.js)?\b",
     "TypeScript": r"\bTypeScript\b", "Next.js": r"\bNext(?:\.js|JS)\b",
-    "Sass": r"\b(?:Sass|SCSS)\b", "Vue": r"\bVue(?:\.js)?\b", "Angular": r"\bAngular\b",
+    "Sass": r"\b(?:Sass|SCSS)\b", "LESS": r"\b(?:(?-i:LESS)|Less CSS)\b", "SEO": r"\bSEO\b",
+    "Vue": r"\bVue(?:\.js)?\b", "Angular": r"\bAngular\b",
     "Svelte": r"\bSvelte\b", "Testing": r"\b(?:automated testing|unit test\w*|Jest|Vitest|Cypress)\b",
     "Bootstrap": r"\bBootstrap\b", "Tailwind": r"\bTailwind\b",
 }
@@ -111,6 +112,7 @@ class Evaluator:
 
         positive, negative, restricted = False, False, False
         written = db.execute("SELECT * FROM evidence WHERE job_id=? ORDER BY id DESC", (job_id,)).fetchall()
+        trusted_posting = current["evidence_reviewed"] or current.get("verified_board", False)
         for line, confirmed in [(text, False) for text, _ in lines] + [(r["quote"], True) for r in written]:
             if NEGATIVE.search(line):
                 negative = True
@@ -119,8 +121,8 @@ class Evaluator:
                 restricted = True
                 kind = "restricted"
             elif POSITIVE.search(line) and not MODAL.search(line):
-                positive |= confirmed or current["evidence_reviewed"]
-                kind = "vacancy" if confirmed or current["evidence_reviewed"] else "unreviewed"
+                positive |= confirmed or trusted_posting
+                kind = "vacancy" if confirmed or trusted_posting else "unreviewed"
             elif re.search(r"\b(?:sponsor\w*|visa support|relocation assistance)\b", line, re.I):
                 kind = "ambiguous"
             else:

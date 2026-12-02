@@ -9,7 +9,7 @@ from urllib.error import HTTPError
 from playwright.sync_api import sync_playwright
 
 from agent.browser import configure_browser, inspect_and_fill
-from agent.core import Conflict, InputError
+from agent.core import Conflict, InputError, digest
 from agent.discovery import LeverReader, ProviderStop, Runs, board_permission
 from agent.documents import chrome_options
 from agent.features import Features
@@ -107,6 +107,64 @@ class WorkflowTests(unittest.TestCase):
             time.sleep(.025)
         self.assertEqual(checked, ["example"])
         self.assertEqual(status["next_task"]["task"]["kind"], "manual")
+
+    def test_agent_run_checkpoints_prepares_original_and_expires_without_dashboard(self):
+        (self.root / "candidate-profile.md").write_text(
+            "- Professional production experience: JavaScript, CSS, HTML, and accessibility.", encoding="utf-8")
+        (self.root / "application-answers.json").write_text(json.dumps(ANSWER_FIXTURE), encoding="utf-8")
+        resume = b"%PDF-1.4\nSynthetic resume fixture\n%%EOF"
+        (self.root / "Senior Developer.pdf").write_bytes(resume)
+        permission = self.root / "permissions.json"
+        permission.write_text(json.dumps([BOARD]), encoding="utf-8")
+        match = JOB | {"provider": "lever", "employer_verified": True,
+                       "description": "We provide visa sponsorship. Build accessible interfaces using JavaScript, CSS and HTML.",
+                       "url": "https://jobs.lever.co/example/FE-1"}
+        uncertain = match | {"requisition": "FE-2", "url": "https://jobs.lever.co/example/FE-2",
+                             "description": "We provide visa sponsorship. Build interfaces using JavaScript.", "posted_date": ""}
+
+        class Reader:
+            def read(self, board, active):
+                return [match, uncertain]
+
+        runs = Runs(self.store, permission, Reader(), self.features.documents.prepare_original)
+        self.addCleanup(runs.close)
+        self.assertEqual(runs.agent_scope()["minutes"], 60)
+        self.assertEqual(runs.agent_scope()["submission_cap"], 0)
+        with self.assertRaises(Conflict):
+            runs.start(False, {"approved": True, "boards": []}, resume_hash=digest(resume))
+        run = runs.start(False, {"approved": True, "boards": ["global:example"]}, resume_hash=digest(resume))["id"]
+
+        def checkpoint(sql, value):
+            limit = time.monotonic() + 5
+            while time.monotonic() < limit:
+                with self.store.connection() as db:
+                    if db.execute(sql, (run,)).fetchone()[0] == value:
+                        return
+                time.sleep(.025)
+            self.fail(f"Worker did not record {value!r}.")
+
+        checked = "SELECT count(*) FROM run_tasks WHERE run_id=? AND status='CHECKED'"
+        checkpoint(checked, 1)
+        results = {job["requisition"]: job for job in self.store.list_jobs({}, False)["jobs"]}
+        self.assertEqual(results["FE-1"]["status"], "READY_FOR_REVIEW")
+        self.assertEqual(results["FE-2"]["status"], "FLAGGED")
+        self.assertIn("sponsorship is confirmed", results["FE-1"]["reason"])
+        self.assertEqual(results["FE-2"]["flag"], "JOB_DATE_UNKNOWN")
+        with self.store.connection() as db:
+            artifact = db.execute("SELECT a.bytes,p.id FROM artifacts a JOIN packages p ON p.id=a.package_id").fetchone()
+            self.assertEqual(artifact["bytes"], resume)
+        handoff = self.features.tracking.handoff(results["FE-1"]["id"], False,
+                                                 {"rechecked": True, "package_id": artifact["id"]})
+        self.assertEqual(handoff["url"], match["url"])
+        self.now += timedelta(minutes=15)
+        runs.wake.set()
+        checkpoint(checked, 2)
+        self.assertEqual(self.store.list_jobs({}, False)["total"], 2)
+        self.assertEqual(self.store.list_jobs({}, False)["counts"]["prepared"], 1)
+        self.assertEqual(self.store.list_jobs({}, False)["counts"]["submitted"], 0)
+        self.now += timedelta(minutes=45)
+        runs.wake.set()
+        checkpoint("SELECT status FROM runs WHERE id=?", "TIMED_OUT")
 
     def test_manual_outcome_requires_evidence_and_redacts_salary(self):
         (self.root / "candidate-profile.md").write_text(

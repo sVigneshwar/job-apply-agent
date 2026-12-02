@@ -13,6 +13,7 @@ const headings = {
 const label = value => value ? value.toLowerCase().replaceAll("_", " ").replace(/^./, s => s.toUpperCase()) : "Unknown";
 const localDate = new Intl.DateTimeFormat("en-IN", {timeZone: "Asia/Kolkata", dateStyle: "medium"});
 let view = "jobs", demo = false, page = 1, lastPage = 1, workspace, jobsRequest = 0;
+let reviewedBoards = [];
 
 function el(name, content, className) {
   const node = document.createElement(name);
@@ -82,6 +83,7 @@ function chip(value) {
 
 function filters() {
   const query = new URLSearchParams(new FormData($("filters")));
+  query.set("page_size", $("rows-per-page").value);
   if (view === "flags") query.set("flagged", "1");
   if (view === "applications") query.set("applications", "1");
   return query;
@@ -128,12 +130,15 @@ function drawJobs(data) {
       cell.append(checked);
       tr.append(cell);
     }
-    tr.append(title, location, sponsorship, el("td", job.score ?? "—"), status, dates, source);
+    const posting = el("td");
+    if (job.url) posting.append(link("Open posting", job.url));
+    tr.append(title, location, sponsorship, el("td", job.score ?? "—"), status,
+      el("td", job.reason || "—"), dates, source, posting);
     return tr;
   });
   $("jobs").replaceChildren(...rows);
   $("empty").hidden = data.total !== 0;
-  lastPage = Math.max(1, Math.ceil(data.total / data.page_size));
+  lastPage = data.page_size ? Math.max(1, Math.ceil(data.total / data.page_size)) : 1;
   $("page-summary").textContent = data.total ? "Page " + data.page + " of " + lastPage + " · " + data.total + " jobs" : "0 jobs";
   $("previous").disabled = data.page <= 1;
   $("next").disabled = data.page >= lastPage;
@@ -253,16 +258,62 @@ async function launch() {
   try {
     workspace = await api("/api/workspace");
     document.querySelectorAll("[data-providers]").forEach(node => addOptions(node, workspace.providers.map(p => [p.id, p.name])));
+    for (const provider of workspace.providers) {
+      const option = el("label", null, "toggle");
+      const checkbox = el("input");
+      checkbox.type = "checkbox";
+      checkbox.name = "provider";
+      checkbox.value = provider.id;
+      option.append(checkbox, document.createTextNode(provider.name));
+      $("site-filters").append(option);
+    }
     const countries = [...workspace.countries.priority, ...workspace.countries.additional];
     document.querySelectorAll("[data-countries]").forEach(node => addOptions(node, countries.map(c => [c, c])));
     $("known-countries").append(...countries.map(c => new Option(c)));
     addOptions($("statuses"), states.map(state => [state, label(state)]));
     $("workspace").hidden = false;
+    refreshAgentScope();
     await refreshJobs();
   } catch (error) {
     $("offline").hidden = false;
   }
 }
+
+async function refreshAgentScope() {
+  $("agent-controls").hidden = demo;
+  if (demo) return;
+  try {
+    const scope = await api("/api/agent/scope");
+    reviewedBoards = scope.boards.map(board => board.id);
+    $("agent-scope").textContent = reviewedBoards.length ?
+      scope.boards.map(board => board.employer + " (" + board.country + ")").join(", ") +
+        " · " + scope.minutes + " minutes · Senior Developer PDF · Manual submission" :
+      "Add a reviewed public employer board to start automatic discovery.";
+    $("start-agent").disabled = !reviewedBoards.length || !$("stop-run").hidden;
+  } catch (error) {
+    $("agent-scope").textContent = error.message;
+  }
+}
+
+$("start-agent").addEventListener("click", async () => {
+  $("start-agent").disabled = true;
+  try {
+    await api("/api/agent/start", {approved: true, boards: reviewedBoards});
+    await refreshRunBadge();
+    feedback("Run started. Matches and flags will appear below.");
+    await refreshJobs();
+  } catch (error) {
+    feedback(error.message, true);
+    await refreshAgentScope();
+  }
+});
+
+$("open-sign-in").addEventListener("click", async () => {
+  try {
+    const result = await api("/api/manual-sign-in", {});
+    feedback("Opened " + result.opened + " sites in the manual Chrome window.");
+  } catch (error) { feedback(error.message, true); }
+});
 
 $("views").addEventListener("click", event => {
   const selected = event.target.closest("button[data-view]");
@@ -281,14 +332,20 @@ $("filters").addEventListener("reset", () => setTimeout(() => {
 }, 0));
 $("previous").addEventListener("click", () => { if (page > 1) { page--; refreshJobs(); } });
 $("next").addEventListener("click", () => { if (page < lastPage) { page++; refreshJobs(); } });
+$("rows-per-page").addEventListener("change", () => { page = 1; refreshJobs(); });
+$("site-filters").addEventListener("change", () => { page = 1; refreshJobs(); });
 for (const [id, action] of [["bulk-ack", "acknowledge"], ["bulk-skip", "skip"]]) {
   $(id).addEventListener("click", async () => {
     const ids = [...$("jobs").querySelectorAll("input:checked")].map(field => field.value);
     if (!ids.length) { feedback("Select one or more jobs first."); return; }
     if (action === "skip" && !confirm("Skip the selected jobs?")) return;
     try {
-      const result = await api("/api/jobs/review", {ids, action});
-      feedback(result.changed + " jobs updated.");
+      let changed = 0;
+      for (let start = 0; start < ids.length; start += 25) {
+        const result = await api("/api/jobs/review", {ids: ids.slice(start, start + 25), action});
+        changed += result.changed;
+      }
+      feedback(changed + " jobs updated.");
       page = 1;
       await refreshJobs();
     } catch (error) { feedback(error.message, true); }
@@ -298,6 +355,7 @@ $("demo").addEventListener("change", event => {
   demo = event.target.checked;
   $("demo-banner").hidden = !demo;
   $("load-demo").hidden = !demo;
+  refreshAgentScope();
   switchView(view);
 });
 $("load-demo").addEventListener("click", async () => {
