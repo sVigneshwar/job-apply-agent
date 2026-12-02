@@ -7,6 +7,7 @@ from .core import InputError, norm, text_field, web_url
 
 FIELDS = {
     "notice": "Notice period (days)", "joining": "Overseas joining availability",
+    "experience": "Professional experience (completed years)",
     "work_rights": "Local work authorization", "sponsorship": "Requires sponsorship",
     "employment": "Employment type preference", "work_mode": "Work location preferences",
     "relocation": "Relocation preference", "passport": "Has a valid passport",
@@ -44,6 +45,10 @@ def resolve_answer(profile, job, data, today):
         if value is not None:
             return result(value=value, explanation=("Overseas joining depends on immigration and relocation."
                                                     if field == "joining" else None))
+    elif field == "experience":
+        experience = profile.facts(today=today).get("experience")
+        if experience:
+            return result(experience["years"], explanation=f"{experience['days']} verified employment days as of {experience['as_of']}.")
     elif field == "work_rights":
         return result(country in authorized)
     elif field == "sponsorship":

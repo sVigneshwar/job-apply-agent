@@ -12,7 +12,7 @@ UK_NAMES = {"united kingdom", "uk", "great britain", "england", "scotland", "wal
 TECH = {
     "JavaScript": r"\b(?:JavaScript|ECMAScript|ES6)\b", "HTML": r"\bHTML5?\b",
     "CSS": r"\bCSS3?\b", "jQuery": r"\bjQuery\b", "Git": r"\bGit\b",
-    "Accessibility": r"\b(?:accessibility|WCAG|a11y)\b",
+    "Accessibility": r"\b(?:accessibility|accessible|WCAG|a11y)\b",
     "Responsive design": r"\bresponsive\b", "Performance": r"\bperformance\b",
     "Design systems": r"\bdesign systems?\b", "Figma": r"\bFigma\b",
     "APIs": r"\b(?:REST(?:ful)?|APIs?)\b", "React": r"\bReact(?:\.js)?\b",
@@ -21,7 +21,14 @@ TECH = {
     "Vue": r"\bVue(?:\.js)?\b", "Angular": r"\bAngular\b",
     "Svelte": r"\bSvelte\b", "Testing": r"\b(?:automated testing|unit test\w*|Jest|Vitest|Cypress)\b",
     "Bootstrap": r"\bBootstrap\b", "Tailwind": r"\bTailwind\b",
+    "CMS": r"\b(?:CMS|content management systems?)\b",
+    "Workflow automation": r"\b(?:workflow automation|automat\w* (?:[\w-]+ ){0,2}workflows?)\b",
+    "Browser automation": r"\bbrowser automation\b", "Playwright": r"\bPlaywright\b",
+    "Python": r"\bPython\b", "Claude Code": r"\bClaude Code\b", "Markdown": r"\bMarkdown\b",
+    "Agentic workflows": r"\b(?:agentic (?:AI|workflows?)|AI agents?|multi-agent workflows?)\b",
 }
+WORKFLOW_CONTEXT = re.compile(
+    r"\b(?:CMS|content management|editorial workflow|browser automation|Playwright|workflow automation)\b", re.I)
 PRODUCTION = re.compile(r"(?im)^\s*[-*]\s+(?:\*\*)?Professional production experience\b([^\n]*)")
 POSITIVE = re.compile(
     r"(?:\b(?:we|the employer|the company)\s+(?:(?:can|will)\s+)?(?:offer|provide|sponsor|support)\s+"
@@ -57,7 +64,7 @@ def production_skills(profile):
         return []
     parts = re.split(r";|(?<=[.!?])\s+(?=[A-Z])", match[1])
     skills = [skill for part in parts if not re.search(r"\b(?:unverified|not verified|only practice|knowledge only)\b", part, re.I)
-              for skill in skills_in(part) if skill not in {"React", "TypeScript", "Next.js"}]
+              for skill in skills_in(part) if skill not in {"React", "TypeScript", "Next.js", "Agentic workflows"}]
     return list(dict.fromkeys(skills))
 
 
@@ -82,6 +89,7 @@ class Evaluator:
         self.profile = private_profile
         self.settings = load_config("preferences")
         self.countries = load_config("countries")
+        self.excluded_countries = {norm(value) for value in self.countries["excluded"]}
         self.weights = self.settings["weights"]
         if set(self.weights) != {"technical", "sponsorship", "experience", "freshness", "location", "role"} or (
             any(type(weight) is not int or weight < 0 for weight in self.weights.values())
@@ -98,7 +106,8 @@ class Evaluator:
             current = next((json.loads(row["payload"]) for row in sources
                             if json.loads(row["payload"])["description"].strip()), current)
             description = current["description"]
-        private = self.profile.facts(demo=bool(job["demo"]))
+        today = self.store.clock().astimezone(LOCAL).date()
+        private = self.profile.facts(demo=bool(job["demo"]), today=today)
         strength = set(private["production"])
         evidence, flags, hard = [], [], []
         lines = list(jd_lines(description))
@@ -159,6 +168,9 @@ class Evaluator:
 
         if not description.strip():
             flag("JD_MISSING", "Only the link is available.", action="Review the posting manually")
+        if norm(job["country"]) in self.excluded_countries:
+            flag("COUNTRY_OUT_OF_SCOPE", "The vacancy is based in India and the search is for overseas work.",
+                 job["country"], "Skip", "high", True)
         if not private["available"]:
             flag("PROFILE_UNAVAILABLE", "Verified candidate skills could not be loaded.", action="Review the local profile")
         if job["closed"]:
@@ -170,11 +182,10 @@ class Evaluator:
         if payment:
             flag("PAYMENT_REQUEST", "The posting requests payment to proceed.", payment, "Skip", "high", True)
         if job["posted_at"]:
-            now = self.store.clock().astimezone(LOCAL).date()
             original = job["posted_date"]
             posted = (date.fromisoformat(original) if len(original) == 10
                       else datetime.fromisoformat(job["posted_at"]).astimezone(LOCAL).date())
-            age = (now - posted).days
+            age = (today - posted).days
             if age < 0:
                 flag("JOB_DATE_FUTURE", "The original posting date is in the future.")
             elif age > self.settings["maximum_age_days"]:
@@ -207,15 +218,26 @@ class Evaluator:
         if other_skills:
             flag("UNVERIFIED_SKILL", "Some essential skills are not verified in the profile.",
                  "\n".join(f"{skill}: {unsupported[skill]}" for skill in other_skills), "Review required skills")
+        python_requirements = [line for line in mandatory if "Python" in skills_in(line)]
+        python_outside_scope = "Python" in strength and any(
+            not WORKFLOW_CONTEXT.search(line) or re.search(r"\b(?:Django|FastAPI|Flask|back[- ]?end|ML|data pipelines?)\b", line, re.I)
+            for line in python_requirements
+        )
+        if python_outside_scope:
+            flag("PYTHON_SCOPE_UNVERIFIED", "Verified Python experience is scoped to workflow automation.",
+                 " ".join(python_requirements), "Review required Python experience")
 
         role = norm(job["title"])
         frontend = bool(re.search(r"\b(?:front ?end|web|ui|javascript|react|design systems|design technologist)\b", role))
+        automation = bool(re.search(r"\b(?:browser|workflow|cms|web) automation\b|"
+                                    r"\b(?:engineering|developer) productivity\b|\b(?:ai|agentic) workflow", role))
         excluded_role = (bool(re.search(r"\b(?:junior|intern|graduate|apprentice)\b", role))
-                         or (not frontend and bool(re.search(r"\b(?:back ?end|machine learning|data scientist|account manager)\b", role))))
+                         or (not frontend and bool(re.search(r"\b(?:back ?end|machine learning|data scientist|account manager|ai engineer|ml engineer)\b", role))))
         if excluded_role:
             flag("ROLE_OUT_OF_SCOPE", "The title indicates a role outside the target scope.",
                  job["title"], "Skip", "high", True)
-        elif not frontend or re.search(r"\b(?:lead|manager|principal|director)\b", role):
+        elif (not (frontend or automation) or re.search(r"\b(?:lead|manager|principal|director)\b", role)
+              or (automation and not frontend and not WORKFLOW_CONTEXT.search(description))):
             flag("ROLE_NEEDS_REVIEW", "The role scope or leadership requirement needs review.", job["title"])
         years = [int(match[1]) for line in mandatory if not skills_in(line) for match in YEARS.finditer(line)]
         if years and (private["years"] is None or max(years) > private["years"]):
@@ -225,16 +247,18 @@ class Evaluator:
             flag("SKILL_DURATION_UNVERIFIED", "The profile does not establish an exact duration for the named skills.",
                  skills_years)
         overlap = sorted(strength.intersection(relevant))
+        if python_outside_scope:
+            overlap.remove("Python")
         components = {
             "technical": min(1, len(overlap) / max(4, len(set(relevant)))) if relevant else 0,
             "sponsorship": {"CONFIRMED": 1, "POSSIBLE": .5, "UNKNOWN": .15, "RESTRICTED": .05,
                             "NO_SPONSORSHIP": 0}[sponsorship],
             "experience": (1 if years and private["years"] is not None and max(years) <= private["years"]
-                           else .7 if frontend and not years else .2),
+                           else .7 if (frontend or automation) and not years else .2),
             "freshness": (1 if age is not None and 0 <= age <= self.settings["fresh_days"] else
                           .65 if age is not None and 0 <= age <= self.settings["maximum_age_days"] else 0),
             "location": 1 if job["country"] in self.countries["priority"] else .7,
-            "role": 1 if frontend else .2,
+            "role": .65 if automation else (1 if frontend else .2),
         }
         scored = {key: min(self.weights[key], max(0, round(weight * self.weights[key])))
                   for key, weight in components.items()}
@@ -244,7 +268,7 @@ class Evaluator:
         status = "SKIPPED" if hard else "FLAGGED" if flags or identity_flags else "MATCHED"
         priority = ("Excluded" if hard else "High priority" if score >= self.settings["high_priority"] else
                     "Review" if score >= self.settings["review_threshold"] else "Lower priority")
-        evaluation = {"version": 1, "components": scored, "sponsorship_evidence": evidence[:50],
+        evaluation = {"version": 2, "components": scored, "sponsorship_evidence": evidence[:50],
                       "priority": priority, "age_days": age, "hard_exclusions": hard,
                       "required": mandatory[:30], "skills": sorted(set(relevant)), "matched_skills": overlap,
                       "salary": salary}

@@ -38,3 +38,9 @@ Final profile answers supplied by owner; kept in ignored private files. Salary e
 - Keep the standalone local pipeline and the source permission registry. JobOps remains a read-only architectural reference. AIHawk's auto-apply workflow and Browser Use's general-purpose navigation offer less control over provider permissions and deterministic eligibility checks than the existing adapter. [JobOps](https://github.com/DaKheera47/job-ops) · [AIHawk](https://github.com/feder-cr/Auto_Jobs_Applier_AI_Agent) · [Browser Use](https://github.com/browser-use/browser-use)
 - Start runs explicitly from the dashboard and persist the absolute one-hour deadline. Separate the temporary agent Chrome session, which is limited to localhost, from the ordinary Chrome profile used for manual login. The reviewed provider reads use the documented public endpoint and require no credentials.
 - Use the owner-selected original Senior Developer PDF in unattended application packages. Verify the file hash against the run's selected revision and persist the exact bytes locally. Keep future form assistance and submission authorization specific to the employer and provider. Current external application submission is manual.
+
+## Current master and cover-letter workflow
+
+- Use the latest master resume PDF byte for byte in both manual and unattended preparation. Preserve historical packages and archives. Cover letters are the only newly rendered documents. Keep text by default and render a one-page attachment when requested.
+- Separate rounded resume experience from completed employment duration. Keep secondary workflow matching grounded in CMS and browser work and distinguish the personal project from professional experience.
+- Put priority overseas markets first and exclude domestic roles at evaluation. Use provider-native alerts and local alert intake for manual sources, with reviewed public boards for unattended reads. [Overseas job alerts](search-alerts.md)

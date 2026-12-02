@@ -1,4 +1,5 @@
 {
-  "priority": ["Australia", "New Zealand", "United Kingdom", "Ireland", "Germany", "Netherlands", "Sweden", "Canada"],
-  "additional": ["Austria", "Belgium", "Switzerland", "France", "Denmark", "Norway", "Finland", "Iceland", "Luxembourg", "Estonia", "Latvia", "Lithuania", "Poland", "Czechia", "Slovakia", "Hungary", "Slovenia", "Croatia", "Romania", "Portugal", "Spain", "Italy", "Malta", "Cyprus", "United States", "Singapore", "Japan", "Malaysia", "South Korea", "Taiwan", "Hong Kong", "United Arab Emirates", "Qatar", "Saudi Arabia", "Bahrain", "Oman"]
+  "priority": ["Germany", "Netherlands", "Ireland", "United Kingdom", "Sweden", "Austria", "Belgium", "Switzerland", "France", "Denmark", "Norway", "Finland", "Iceland", "Luxembourg", "Estonia", "Latvia", "Lithuania", "Poland", "Czechia", "Slovakia", "Hungary", "Slovenia", "Croatia", "Romania", "Portugal", "Spain", "Italy", "Malta", "Cyprus", "Bulgaria", "Greece", "Liechtenstein", "Australia", "Japan", "South Korea"],
+  "additional": ["New Zealand", "Canada", "United States", "Singapore", "Malaysia", "Taiwan", "Hong Kong", "United Arab Emirates", "Qatar", "Saudi Arabia", "Bahrain", "Oman"],
+  "excluded": ["India", "IN", "IND"]
 }

@@ -19,7 +19,7 @@ class Features:
         self.documents = Documents(store, self.profile)
         store.evaluator = Evaluator(store, self.profile)
         self.runs = Runs(store, prepare=self.documents.prepare_original)
-        self.tracking = Tracking(store, self.profile, self.documents)
+        self.tracking = Tracking(store, self.documents)
         self.browser = BrowserSessions(store, self.documents)
         self.run_chrome = RunChrome(store.path.parent)
 
@@ -77,10 +77,6 @@ class Features:
             result = {"text": plain, "subject": str(message.get("Subject", ""))[:300]}
         elif not demo and path == "/api/profile" and not mutation:
             result = self.documents.status()
-        elif not demo and path == "/api/profile/preview" and mutation:
-            result = self.documents.preview(request.payload())
-        elif not demo and path == "/api/profile/approve" and mutation:
-            result = self.documents.approve(request.payload())
         elif not mutation and path == "/api/screening-fields":
             result = FIELDS
         elif not mutation and (artifact := re.fullmatch(r"/api/artifacts/([1-9]\d{0,17})", path)):

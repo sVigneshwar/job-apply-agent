@@ -5,6 +5,7 @@ import unittest
 from datetime import timedelta
 from pathlib import Path
 from urllib.error import HTTPError
+from unittest.mock import patch
 
 from playwright.sync_api import sync_playwright
 
@@ -114,6 +115,9 @@ class WorkflowTests(unittest.TestCase):
         (self.root / "application-answers.json").write_text(json.dumps(ANSWER_FIXTURE), encoding="utf-8")
         resume = b"%PDF-1.4\nSynthetic resume fixture\n%%EOF"
         (self.root / "Senior Developer.pdf").write_bytes(resume)
+        parser = patch("agent.documents.pdf_text", return_value=["Example Candidate", "Page two"])
+        parser.start()
+        self.addCleanup(parser.stop)
         permission = self.root / "permissions.json"
         permission.write_text(json.dumps([BOARD]), encoding="utf-8")
         match = JOB | {"provider": "lever", "employer_verified": True,
@@ -147,6 +151,8 @@ class WorkflowTests(unittest.TestCase):
         checkpoint(checked, 1)
         results = {job["requisition"]: job for job in self.store.list_jobs({}, False)["jobs"]}
         self.assertEqual(results["FE-1"]["status"], "READY_FOR_REVIEW")
+        self.assertIn("I am interested in joining", self.features.documents.package(
+            results["FE-1"]["id"], False)["content"]["cover_letter"])
         self.assertEqual(results["FE-2"]["status"], "FLAGGED")
         self.assertIn("sponsorship is confirmed", results["FE-1"]["reason"])
         self.assertEqual(results["FE-2"]["flag"], "JOB_DATE_UNKNOWN")

@@ -1,6 +1,6 @@
 # Provider permissions
 
-The source registry records read, assistance and submission permissions independently. LinkedIn and Indeed are manual only without platform authorization. Glassdoor, SEEK and EURES currently open in the separate manual Chrome window. [LinkedIn policy](https://www.linkedin.com/help/linkedin/answer/a1341387/prohibited-software-and-extensions) · [Indeed terms](https://in.indeed.com/legal)
+The source registry records read, assistance and submission permissions independently. LinkedIn and Indeed are manual only without platform authorization. The manual Chrome window opens the Australian Indeed homepage and the European EURES vacancy search alongside the other configured job sites. [LinkedIn policy](https://www.linkedin.com/help/linkedin/answer/a1341387/prohibited-software-and-extensions) · [Indeed terms](https://au.indeed.com/legal) · [Overseas job alerts](search-alerts.md)
 
 Lever documents third-party reads of published postings. The local adapter can read an individually reviewed public employer board by GET for one approved run. Check the employer’s own terms, confirm the jurisdiction and board identity, and keep a dated permission record. The adapter checks the board permission again before connecting and stops after access denial, rate limiting, unexpected redirects or challenges. It uses the documented public endpoints. [Lever Postings API](https://github.com/lever/postings-api)
 

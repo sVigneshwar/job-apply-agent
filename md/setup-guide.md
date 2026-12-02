@@ -12,14 +12,14 @@ python -m venv .venv
 .\start.bat
 ```
 
-Document rendering and the demo browser assistant use locally installed Chrome on Windows. If needed, set `JOB_AGENT_CHROME` to a compatible Chrome executable. On a machine without Chrome, use Playwright Chromium and set `PLAYWRIGHT_BROWSERS_PATH` to a project-local directory under ignored `data/` before installing and running it.
+Cover letter PDF rendering and the demo browser assistant use locally installed Chrome on Windows. If needed, set `JOB_AGENT_CHROME` to a compatible Chrome executable. On a machine without Chrome, use Playwright Chromium and set `PLAYWRIGHT_BROWSERS_PATH` to a project-local directory under ignored `data/` before installing and running it.
 
 ## First run
 
 1. In **Pipeline** with Demo mode off, check the boards shown next to **Start Agent**. Click it to start the 60-minute run and open the local dashboard in a fresh Chrome session. Discovery continues in the local server even if you close the Chrome window. Use **Stop** to end it early. The worker checks approved boards when it starts and every 15 minutes until the deadline.
 2. Use **Open sign-in window** to sign in manually to LinkedIn, Indeed, Glassdoor, SEEK, or EURES. The regular Chrome window keeps its own profile under ignored `data/`. The reviewed public board scan runs without credentials.
 3. Use the pipeline's date field and sort direction, **Job site** checkboxes, and 10, 20, 50 or **All** rows. Open a posting or job detail for evidence. Check **Discovery** for source coverage and **Review** for missing facts or restrictions.
-4. A verified job that clears the match and eligibility checks gets the existing private Senior Developer PDF. Download it from the job package, verify the current vacancy and submit manually. Record the outcome with confirmation evidence under **Applications**. The optional **Profile & documents** tools remain available for previewing and generating documents separately.
+4. A qualifying job gets the current master resume and a JD-specific cover letter. Copy the letter into the portal text field. If only a PDF is accepted, select the cover letter PDF option when preparing the package. Verify the vacancy, submit manually, and record the format and evidence under **Applications**. See the [manual alert checklist](search-alerts.md) for more overseas sources.
 5. To try the synthetic workflow, turn on **Demo mode** and choose **Load demo jobs**. Open a job and inspect the flags and package in the local mock form.
 
 Real and demo records are isolated. The dashboard writes to ignored `data/`. Generated PDF copies and exact application archives remain local. General HTTP logs omit request bodies and screening values. CSV and JSON job exports omit job descriptions, confirmation receipts, and compensation. Keep exports and downloaded materials private.

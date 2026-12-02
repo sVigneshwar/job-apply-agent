@@ -159,6 +159,7 @@ class Runs:
         self.use_reviewed_defaults = permission_file is None
         self.countries = load_config("countries")
         self.keywords = load_config("keywords")
+        self.roles = self.keywords["roles"] + self.keywords["secondary_roles"]
         self.workers = {}
         self.closing = False
         self.lock = threading.Lock()
@@ -186,6 +187,8 @@ class Runs:
         for entry in entries:
             try:
                 board = board_permission(entry, self.store.clock().astimezone(LOCAL).date())
+                if norm(board["country"]) in {norm(country) for country in self.countries["excluded"]}:
+                    continue
                 if board["id"] in boards:
                     invalid = True
                 boards[board["id"]] = board
@@ -205,7 +208,7 @@ class Runs:
         providers = self.select(data, "providers", self.store.providers, ["linkedin"])
         countries = self.select(data, "countries", self.countries["priority"] + self.countries["additional"],
                                 self.countries["priority"] + self.countries["additional"])
-        roles = self.select(data, "roles", self.keywords["roles"], self.keywords["roles"])
+        roles = self.select(data, "roles", self.roles, self.roles)
         boards = {board["id"]: board for board in self.options()["boards"] if "lever" in providers}
         chosen = self.select(data, "boards", boards)
         if not countries or not roles or not providers:
@@ -225,9 +228,11 @@ class Runs:
                    "WHERE status IN ('RUNNING','PAUSED') AND deadline<=?", (now, now, now))
 
     def agent_scope(self):
-        boards = self.options()["boards"]
-        return {"mode": "agent", "providers": ["lever"], "countries": sorted({board["country"] for board in boards}),
-                "roles": self.keywords["roles"], "minutes": 60, "submission_cap": 0, "boards": boards,
+        priority = set(self.countries["priority"])
+        boards = sorted(self.options()["boards"], key=lambda board: board["country"] not in priority)
+        return {"mode": "agent", "providers": ["lever"],
+                "countries": list(dict.fromkeys(board["country"] for board in boards)),
+                "roles": self.roles, "minutes": 60, "submission_cap": 0, "boards": boards,
                 "domains": sorted({"api.eu.lever.co" if board["region"] == "eu" else "api.lever.co" for board in boards})}
 
     def start(self, demo, data, *, resume_hash=None):
@@ -250,10 +255,11 @@ class Runs:
                 raise Conflict("A run is already active. Stop it or resume it.")
             index = db.execute("SELECT count(*) FROM runs WHERE demo=?", (int(demo),)).fetchone()[0]
             country_list, roles, providers = (scope[key] for key in ("countries", "roles", "providers"))
-            offset = index % len(country_list)
-            countries = country_list[offset:] + country_list[:offset]
-            rotated = index % len(roles)
-            roles = roles[rotated:] + roles[:rotated]
+            def tiered(values, primary):
+                for group in ([v for v in values if v in primary], [v for v in values if v not in primary]):
+                    if group:
+                        offset = index % len(group)
+                        yield group[offset:] + group[:offset]
             phrases = self.keywords["sponsorship"]
             now = self.store.now()
             deadline = stamp(self.store.clock() + timedelta(minutes=scope["minutes"]))
@@ -263,13 +269,15 @@ class Runs:
                       "roles": scope["roles"], "not_before": stamp(self.store.clock() + timedelta(minutes=offset))}
                      for offset in (range(0, 60, 15) if autonomous else (0,)) for board in scope["boards"]]
             if not autonomous:
-                for role_index, role in enumerate(roles):
-                    for country_index, country in enumerate(countries):
-                        term = phrases[(index + role_index + country_index) % len(phrases)]
-                        for provider in providers:
-                            for variant in (f'"{role}" {country}', f'"{role}" "{term}" {country}'):
-                                tasks.append({"kind": "manual", "provider": provider, "country": country,
-                                              "keyword": role, "query": variant})
+                for countries in tiered(country_list, self.countries["priority"]):
+                    for role_group in tiered(roles, self.keywords["roles"]):
+                        for role_index, role in enumerate(role_group):
+                            for country_index, country in enumerate(countries):
+                                term = phrases[(index + role_index + country_index) % len(phrases)]
+                                for provider in providers:
+                                    for variant in (f'"{role}" {country}', f'"{role}" "{term}" {country}'):
+                                        tasks.append({"kind": "manual", "provider": provider, "country": country,
+                                                      "keyword": role, "query": variant})
             db.executemany("INSERT INTO run_tasks(run_id,position,task) VALUES(?,?,?)",
                            ((run_id, i, json_text(task)) for i, task in enumerate(tasks)))
         if scope["boards"]:
@@ -311,7 +319,7 @@ class Runs:
             active = db.execute("SELECT id FROM runs WHERE status IN ('RUNNING','PAUSED')").fetchone()
             return {"runs": runs, "active_id": active["id"] if active else None,
                     "now": self.store.now(), "options": self.options() if not demo else {"boards": [], "notice": ""},
-                    "roles": self.keywords["roles"]}
+                    "roles": self.roles}
 
     def current(self):
         with self.store.connection(write=True) as db:
@@ -411,7 +419,7 @@ class Runs:
                     continue
                 task_data = json.loads(task["task"])
                 board = task_data["board"]
-                state, detail = self.read_board(run_id, board, task_data.get("roles", self.keywords["roles"]),
+                state, detail = self.read_board(run_id, board, task_data.get("roles", self.roles),
                                                 scope.get("resume_hash"))
                 with self.store.connection(write=True) as db:
                     db.execute("UPDATE run_tasks SET status=?, detail=? WHERE run_id=? AND position=?",

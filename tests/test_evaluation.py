@@ -1,3 +1,4 @@
+import json
 import unittest
 from pathlib import Path
 
@@ -5,6 +6,7 @@ from agent.evaluation import Evaluator, REGISTER_URL
 from agent.profile import Profile
 from agent.store import Store
 from test_core import JOB, NOW, disposable_workspace
+from test_preparation import ANSWER_FIXTURE
 
 
 class EvaluationTests(unittest.TestCase):
@@ -57,3 +59,24 @@ class EvaluationTests(unittest.TestCase):
         separate = self.job("Build interfaces.", title="UI Developer", demo=False,
                             url="", requisition="FE-4", city="Different City")
         self.assertEqual(separate["sponsorship"], "UNKNOWN")
+
+    def test_overseas_scope_and_workflow_matching(self):
+        profile = self.store.evaluator.profile.directory
+        profile.mkdir()
+        (profile / "candidate-profile.md").write_text(
+            "- Professional production experience: JavaScript, HTML, CSS; CMS workflow automation using Python and Playwright.",
+            encoding="utf-8")
+        (profile / "application-answers.json").write_text(json.dumps(ANSWER_FIXTURE), encoding="utf-8")
+        jd = "We provide visa sponsorship. Required: Python and Playwright for CMS workflow automation."
+        workflow = self.job(jd, False, title="Engineering Productivity Engineer", country="Japan")
+        self.assertEqual(workflow["status"], "MATCHED")
+        self.assertIn("Python", workflow["evaluation"]["matched_skills"])
+        self.assertEqual(workflow["evaluation"]["components"]["location"], 10)
+        backend = self.job("We provide visa sponsorship. Required: Python backend development with Django.", False,
+                           title="Engineering Productivity Engineer", url="", requisition="FE-2", country="South Korea")
+        self.assertEqual(backend["status"], "FLAGGED")
+        self.assertNotIn("Python", backend["evaluation"]["matched_skills"])
+        self.assertIn("PYTHON_SCOPE_UNVERIFIED", [flag["code"] for flag in backend["flags"]])
+        domestic = self.job(jd, False, title="Frontend Developer", url="", requisition="FE-3", country="India")
+        self.assertEqual(domestic["status"], "SKIPPED")
+        self.assertIn("COUNTRY_OUT_OF_SCOPE", domestic["evaluation"]["hard_exclusions"])

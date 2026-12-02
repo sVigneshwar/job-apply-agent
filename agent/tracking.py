@@ -1,13 +1,11 @@
 import json
 
 from .core import Conflict, InputError, digest, job_date, json_text, text_field
-from .documents import read_source
 
 
 class Tracking:
-    def __init__(self, store, profile, documents):
+    def __init__(self, store, documents):
         self.store = store
-        self.profile = profile
         self.documents = documents
 
     def handoff(self, job_id, demo, data):
@@ -16,9 +14,10 @@ class Tracking:
         package_id = self.store._integer(data.get("package_id"), 1, 2**63 - 1)
         with self.store.connection(write=True) as db:
             job = self.store.get_job(db, job_id, demo)
+            self.store.evaluator.evaluate(db, job_id)
+            job = self.store.get_job(db, job_id, demo)
             evaluation = self.documents.ensure_preparable(job)
             package = db.execute("SELECT * FROM packages WHERE job_id=? AND id=?", (job_id, package_id)).fetchone()
-            approval = self.documents.approval(db)
             if not package or package["snapshot_id"] != db.execute(
                     "SELECT max(id) FROM snapshots WHERE job_id=?", (job_id,)).fetchone()[0]:
                 raise Conflict("Prepare materials for the current snapshot before handoff.")
@@ -29,14 +28,10 @@ class Tracking:
             if not demo and (not package["approved"] or not verified_destination or not job["url"]):
                 raise Conflict("Review the employer URL and approve the current resume before handoff.")
             if not demo:
-                if package["mode"] == "original":
-                    fingerprint = digest(self.documents.selected_resume())
-                else:
-                    fingerprint = read_source(self.profile)["fingerprint"]
-                    if not approval.get("approved") or fingerprint != approval.get("fingerprint"):
-                        raise Conflict("Approve the current profile or regenerate the package.")
-                if fingerprint != json.loads(package["content"])["source_fingerprint"]:
-                    raise Conflict("Approve the current profile or regenerate the package.")
+                fingerprint = digest(self.documents.selected_resume())
+                if (package["mode"] != "original"
+                        or fingerprint != json.loads(package["content"]).get("source_fingerprint")):
+                    raise Conflict("Prepare a package with the current master resume before handoff.")
             if db.execute("SELECT 1 FROM applications WHERE job_id=?", (job_id,)).fetchone():
                 raise Conflict("An application record already exists. Review its outcome.")
             if db.execute("SELECT 1 FROM flags WHERE job_id=? AND origin='identity'", (job_id,)).fetchone():

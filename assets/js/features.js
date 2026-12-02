@@ -102,54 +102,19 @@ async function drawFeature(name) {
 
 function drawProfile(root, profile) {
   const summary = el("section", null, "panel");
-  const source = profile.source;
-  summary.append(el("h2", profile.approved ? "Baseline approved" : "Baseline approval pending"),
-    textList(profile.review), el("p", source.master_checks.resume.pages + " resume pages and " +
-      source.master_checks.cover.pages + " cover letter page verified for selectable text."));
-  const evidence = collapsible("Review verified profile content",
-    ...(profile.baseline_summary ? [el("p", profile.baseline_summary),
-      el("p", profile.work_bullet_count + " work experience bullets included in the baseline.")] : []),
-    textList(source.roles.map(role => [role.title, role.employer, role.dates].join(" · "))),
-    el("p", [source.education.degree, source.education.university, source.education.college,
-      source.education.location, source.education.dates].join(" · ")),
-    el("p", "Production skills · " + source.production.join(", ")),
-    el("p", "Knowledge and practice · " + source.knowledge.join(", ")));
-  summary.append(evidence);
-  const samples = el("section", null, "panel");
-  samples.append(el("h2", "Resume previews"));
-  if (profile.example_jd) {
-    samples.append(el("p", "The baseline uses your verified profile and work history. The example shows how the same resume adapts to a sample posting."),
-      collapsible("Read the example job requirements", el("pre", profile.example_jd)));
-  }
-  const links = Object.entries(source.possible_links);
-  for (const [name, url] of links) {
-    const row = el("p");
-    row.append(link("Inspect " + name + " profile", url));
-    samples.append(row);
-  }
-  samples.append(actionForm(links.map(([name]) => ({
-    name, title: "I verified my " + name + " profile link", type: "checkbox",
-    value: profile.selected_links?.includes(name) ?? !!profile.preview.links?.[name],
-  })), "Generate previews", async data => {
-    await api("/api/profile/preview", {links: Object.keys(data).filter(name => data[name])});
-    await drawFeature("profile");
-  }));
-  if (profile.preview.artifacts) {
-    const downloads = el("div", null, "row");
-    downloads.append(downloadArtifact(profile.preview.artifacts["baseline-preview"], "Download baseline preview"),
-      downloadArtifact(profile.preview.artifacts["tailored-preview"], "Download JD-tailored example"));
-    samples.append(downloads);
-    if (!profile.approved) {
-      samples.append(actionForm([
-        {name: "facts_verified", title: "I verified the factual content", type: "checkbox", required: true},
-        {name: "visual_verified", title: "I reviewed both PDF layouts", type: "checkbox", required: true},
-      ], "Approve baseline and layout", async data => {
-        await api("/api/profile/approve", {...data, artifacts: profile.preview.artifacts});
-        await drawFeature("profile");
-      }));
-    }
-  }
-  root.replaceChildren(summary, samples);
+  summary.append(el("h2", "Current master resume"),
+    el("p", profile.resume_pages + " selectable pages. Application packages use the original PDF."),
+    el("p", "Cover letters are tailored for each role. Use the portal text field when available."));
+  if (profile.headline_years) summary.append(el("p", "Resume headline · " + profile.headline_years + " years (rounded)"));
+  if (profile.experience) summary.append(el("p", "Screening · " + profile.experience.years +
+    " completed years (" + profile.experience.days + " verified employment days)"));
+  summary.append(collapsible("Verified profile",
+    textList(profile.roles.map(role => [role.title, role.employer, role.dates].join(" · "))),
+    el("p", [profile.education.degree, profile.education.university, profile.education.college,
+      profile.education.location, profile.education.dates].join(" · ")),
+    el("p", "Production skills · " + profile.production.join(", ")),
+    el("p", "Non-commercial practice · " + profile.knowledge.join(", "))));
+  root.replaceChildren(summary);
 }
 
 function drawDiscovery(root, info) {
@@ -186,7 +151,7 @@ function drawDiscovery(root, info) {
         plan.countries.length + " countries · " + plan.roles.length + " roles",
         plan.minutes + " minutes · " + plan.submission_cap + " submissions",
         plan.domains.length ? "Approved read domains · " + plan.domains.join(", ") : "Manual discovery",
-        "Document profile · " + (demo ? "synthetic demo" : "local profile, with approval required for handoff"),
+        "Document profile · " + (demo ? "synthetic demo" : "current master resume PDF"),
       ]), button("Start dry run", async () => {
         try {
           await api("/api/runs", {...scope, approved: true});
@@ -209,8 +174,22 @@ function drawDiscovery(root, info) {
   for (const provider of workspace.providers) {
     const row = el("p");
     row.append(el("strong", provider.name + " · "), document.createTextNode(provider.notes));
+    if (provider.home) row.append(document.createTextNode(" "), link("Open site", provider.home));
     if (provider.terms) row.append(document.createTextNode(" "), link("Policy", provider.terms));
     policies.append(row);
+  }
+  if (!demo) {
+    policies.append(el("h3", "Overseas search shortcuts"));
+    for (const [name, url] of [
+      ["LinkedIn alert settings", "https://www.linkedin.com/jobs/alerts/"],
+      ["SEEK Australia sponsorship search", "https://www.seek.com.au/visa-sponsorship-jobs"],
+      ["Japan Dev · visa sponsorship", "https://japan-dev.com/japan-jobs-relocation"],
+      ["KOTRA · international talent", "https://www.kotra.or.kr/english/subList/41000051001"],
+    ]) {
+      const row = el("p");
+      row.append(link(name, url));
+      policies.append(row);
+    }
   }
   const history = info.runs.slice(1).map(run =>
     "Run " + run.id + " · " + label(run.status) + " · " + timeText(run.start_at));
@@ -363,12 +342,12 @@ function drawJobActions(job, root) {
   }
   if (["MATCHED", "FLAGGED", "PREPARING", "READY_FOR_REVIEW"].includes(job.status) && !job.evaluation?.hard_exclusions.length) {
     root.append(collapsible("Prepare application documents", actionForm([
-      {name: "mode", title: "Resume mode", values: [["smart", "Smart"], ["default", "Default only"], ["tailor", "Always tailor"]], value: "smart"},
-      {name: "letter_pdf", title: "The portal requests a cover letter attachment", type: "checkbox"},
+      {name: "letter_pdf", title: "The portal has no cover letter text field and accepts a PDF", type: "checkbox"},
     ], "Prepare package", async data => { await api(base + "/package", data); await refresh(); })));
   }
   for (const package_ of job.packages) {
-    const head = "Package " + package_.id + " · " + timeText(package_.created_at) + (package_.approved ? "" : " · Preview");
+    const head = "Package " + package_.id + " · " + timeText(package_.created_at) +
+      (package_.mode === "original" ? "" : " · Previous version");
     let content;
     content = collapsible(head, button("View package", async () => {
       try {
@@ -405,33 +384,19 @@ function drawJobActions(job, root) {
 
 function drawPackage(job, pkg, base) {
   const node = el("div", null, "package-body stack");
-  const downloads = el("div", null, "row");
-  for (const artifact of pkg.artifacts) {
-    downloads.append(downloadArtifact(artifact.id, "Download " + label(artifact.kind.replaceAll("-", "_"))));
-  }
   node.append(el("p", pkg.content.reason));
-  if (pkg.content.summary && (pkg.content.skill_groups || pkg.content.display_skills)) {
-    const changes = pkg.content.tailoring;
-    const areas = [["summary_changed", "Summary"], ["skills_changed", "Skills and keywords"],
-      ["work_reordered", "Experience bullet order"], ["projects_reordered", "Project order"]];
-    const changed = areas.filter(([key]) => changes?.[key]).map(([, name]) => name);
-    const groups = pkg.content.skill_groups ?? [{ heading: "Frontend skills", items: pkg.content.display_skills }];
-    const skills = groups.map(group => {
-      const paragraph = el("p");
-      paragraph.append(el("strong", group.heading), el("br"), document.createTextNode(group.items.join(", ")));
-      return paragraph;
-    });
-    node.append(collapsible("Resume content",
-      ...(changed.length ? [el("p", "Tailored sections · " + changed.join(", "))] : []),
-      el("p", pkg.content.summary), ...skills));
-  }
-  node.append(downloads);
   if (pkg.content.cover_letter) {
     node.append(el("pre", pkg.content.cover_letter), button("Copy cover letter", async () => {
       try { await navigator.clipboard.writeText(pkg.content.cover_letter); }
       catch { node.append(el("p", "Select and copy the displayed text.")); }
     }));
   }
+  const downloads = el("div", null, "row");
+  for (const artifact of pkg.artifacts) {
+    downloads.append(downloadArtifact(artifact.id, artifact.kind === "cover-letter" ?
+      "Download cover letter PDF" : "Download resume"));
+  }
+  if (downloads.childElementCount) node.append(downloads);
   if (demo) {
     node.append(button("Open synthetic form in dedicated Chrome", async () => {
       try {
@@ -439,7 +404,7 @@ function drawPackage(job, pkg, base) {
         watchBrowser(node);
       } catch (error) { node.append(el("p", error.message, "feedback error")); }
     }));
-  } else if (pkg.approved && !job.application) {
+  } else if (pkg.mode === "original" && pkg.approved && !job.application) {
     node.append(actionForm([
       {name: "rechecked", title: "I verified the posting is open and the employer URL is current", type: "checkbox", required: true},
     ], "Review manual handoff", async (data, say, form) => {
