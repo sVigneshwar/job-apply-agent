@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from playwright.sync_api import sync_playwright
 
-from agent.browser import configure_browser, inspect_and_fill
+from agent.browser import configure_browser, inspect_and_fill, open_session_window
 from agent.core import Conflict, InputError, digest
 from agent.discovery import LeverReader, ProviderStop, Runs, board_permission
 from agent.documents import chrome_options
@@ -149,6 +149,10 @@ class WorkflowTests(unittest.TestCase):
 
         checked = "SELECT count(*) FROM run_tasks WHERE run_id=? AND status='CHECKED'"
         checkpoint(checked, 1)
+        progress = runs.get(False)["runs"][0]
+        self.assertEqual(progress["last_scan"]["employer"], BOARD["employer"])
+        self.assertIn("2 postings read", progress["last_scan"]["detail"])
+        self.assertEqual(progress["next_task"]["task"]["not_before"], "2026-12-01T20:15:00Z")
         results = {job["requisition"]: job for job in self.store.list_jobs({}, False)["jobs"]}
         self.assertEqual(results["FE-1"]["status"], "READY_FOR_REVIEW")
         self.assertIn("I am interested in joining", self.features.documents.package(
@@ -171,6 +175,19 @@ class WorkflowTests(unittest.TestCase):
         self.now += timedelta(minutes=45)
         runs.wake.set()
         checkpoint("SELECT status FROM runs WHERE id=?", "TIMED_OUT")
+
+    def test_one_regular_chrome_window_opens_dashboard_tab_first(self):
+        providers = self.store.providers.values()
+        with patch("agent.browser.chrome_options", return_value={"executable_path": "chrome.exe"}), \
+                patch("agent.browser.subprocess.Popen") as launch:
+            result = open_session_window(self.root, "http://127.0.0.1:8765", providers)
+        self.assertEqual(result["opened"], 5)
+        launch.assert_called_once()
+        command = launch.call_args.args[0]
+        self.assertEqual(command.count("--new-window"), 1)
+        self.assertNotIn("--no-sandbox", command)
+        self.assertEqual(command[command.index("--new-window") + 1], "http://127.0.0.1:8765/?session=1")
+        self.assertEqual(command[-5:], [provider["home"] for provider in providers if provider["home"]])
 
     def test_manual_outcome_requires_evidence_and_redacts_salary(self):
         (self.root / "candidate-profile.md").write_text(

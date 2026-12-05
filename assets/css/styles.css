@@ -82,6 +82,7 @@ td button { padding: 0; text-align: left; border: 0; color: var(--accent); backg
 .subtle-link { padding: .45rem; }
 .notice, .feedback { padding: .7rem 1rem; border: 1px solid #e8d6a9; background: #fff8e7; border-radius: .5rem; color: #644c22; margin-bottom: 1rem; }
 .feedback.error { color: #872d3a; background: #fff2f4; border-color: #efd3d7; }
+.run-activity { margin: .8rem 0 0; padding-top: .75rem; border-top: 1px solid var(--line); white-space: pre-line; }
 dialog { border: 1px solid var(--line); border-radius: .95rem; width: min(48rem, calc(100% - 1.5rem)); max-height: 92vh; padding: 1.25rem; color: var(--ink); }
 dialog::backdrop { background: #102825a1; }
 .dialog-heading { justify-content: space-between; gap: .75rem; margin-bottom: 1rem; }

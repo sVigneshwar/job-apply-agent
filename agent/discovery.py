@@ -302,8 +302,9 @@ class Runs:
                     WHERE r.run_id=? GROUP BY j.status
                     """, (run_id,)))
                 coverage = {}
+                last_scan = None
                 if not runs:
-                    for item in db.execute("SELECT task,status,detail FROM run_tasks WHERE run_id=? AND status!='PENDING'",
+                    for item in db.execute("SELECT task,status,detail FROM run_tasks WHERE run_id=? AND status!='PENDING' ORDER BY position",
                                            (run_id,)):
                         task_data = json.loads(item["task"])
                         key = f"{task_data['provider']} · {task_data['country']}"
@@ -313,8 +314,11 @@ class Runs:
                             summary[state] += 1
                         if item["detail"] and item["status"] == "BLOCKED":
                             summary["errors"].append(item["detail"])
+                        if task_data["kind"] == "lever" and item["detail"] and item["status"] == "CHECKED":
+                            last_scan = {"employer": task_data["board"]["employer"], "detail": item["detail"],
+                                         "scheduled_at": task_data.get("not_before", row["start_at"])}
                 runs.append(dict(row) | {"scope": json.loads(row["scope"]), "counts": counts, "jobs": jobs,
-                                        "coverage": coverage, "next_task": dict(task) | {
+                                        "coverage": coverage, "last_scan": last_scan, "next_task": dict(task) | {
                                             "task": json.loads(task["task"])} if task else None})
             active = db.execute("SELECT id FROM runs WHERE status IN ('RUNNING','PAUSED')").fetchone()
             return {"runs": runs, "active_id": active["id"] if active else None,

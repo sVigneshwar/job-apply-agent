@@ -1,7 +1,9 @@
+import json
 import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -11,9 +13,52 @@ from agent.features import Features
 from agent.server import LocalServer
 from agent.store import Store
 from test_core import NOW
+from test_discovery_tracking import BOARD
 
 
 class DashboardTest(unittest.TestCase):
+    def test_live_check_status_and_starting_from_session_tab(self):
+        with tempfile.TemporaryDirectory(dir=ROOT / "data") as directory:
+            store = Store(Path(directory) / "jobs.sqlite3", clock=lambda: NOW)
+            with LocalServer(store, 0) as server:
+                server.features = app = Features(store)
+                app.runs.permission_file = Path(directory) / "permissions.json"
+                app.runs.use_reviewed_defaults = False
+                app.runs.permission_file.write_text(json.dumps([BOARD]), encoding="utf-8")
+                server_thread = threading.Thread(target=server.serve_forever)
+                server_thread.start()
+                try:
+                    with (patch.object(app.runs.reader, "read", return_value=[]),
+                          patch.object(app.documents, "selected_resume", return_value=b"fixture"),
+                          patch.object(app, "open_session", return_value={"opened": 5}) as launch,
+                          sync_playwright() as playwright):
+                        browser = playwright.chromium.launch(headless=True, **chrome_options())
+                        try:
+                            page = browser.new_page()
+                            page.goto(server.origin + "/?session=1")
+                            expect(page.get_by_role("button", name="Open session window")).to_be_hidden()
+                            page.get_by_role("button", name="Start Agent").click()
+                            activity = page.locator("#agent-activity")
+                            expect(activity).to_contain_text("1 of 4 board checks completed")
+                            expect(activity).to_contain_text("0 postings read")
+                            expect(activity).to_contain_text("Next check")
+                            launch.assert_not_called()
+                            page.get_by_role("button", name="Stop run").click()
+                            expect(activity).to_contain_text("Stopped")
+                            page.goto(server.origin)
+                            with page.expect_response(lambda response: response.url.endswith("/api/agent/start")
+                                                      and response.ok):
+                                page.get_by_role("button", name="Start Agent").click()
+                            expect(activity).to_contain_text("Running")
+                            expect(activity).to_contain_text("1 of 4 board checks completed")
+                            launch.assert_called_once_with(server.origin)
+                        finally:
+                            browser.close()
+                finally:
+                    app.runs.close()
+                    server.shutdown()
+                    server_thread.join()
+
     def test_dashboard_import_to_archive(self):
         data = ROOT / "data"
         data.mkdir(exist_ok=True)

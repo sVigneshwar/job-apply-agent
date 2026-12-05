@@ -39,77 +39,18 @@ def browser_directory(data_path, name):
     return path
 
 
-def open_manual_sites(data_path, providers):
+def open_session_window(data_path, origin, providers):
     urls = [web_url(provider["home"]) for provider in providers if provider.get("home") and not provider.get("assist")]
     executable = chrome_options().get("executable_path")
     if not executable:
-        raise InputError("Manual sign-in requires an installed Chrome executable.")
+        raise InputError("The session window requires an installed Chrome executable.")
     directory = browser_directory(data_path, "manual-browser-profile")
     try:
         subprocess.Popen([executable, f"--user-data-dir={directory}", "--no-first-run", "--disable-sync",
-                          "--new-window", *urls], cwd=data_path, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                          "--new-window", origin + "/?session=1", *urls], cwd=data_path, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except OSError as exc:
-        raise InputError("Chrome could not open the sign-in window.") from exc
+        raise InputError("Chrome could not open the session window.") from exc
     return {"opened": len(urls)}
-
-
-class RunChrome:
-    def __init__(self, data_path):
-        self.data_path = data_path
-        self.run_id = None
-        self.state = "idle"
-        self.lock = threading.Lock()
-        self.stop_signal = threading.Event()
-
-    def start(self, run_id, origin, attached):
-        with self.lock:
-            previous_stop = self.stop_signal
-            previous_stop.set()
-            stop = threading.Event()
-            self.stop_signal = stop
-            self.run_id = run_id
-            self.state = "opening"
-        threading.Thread(target=self._open, args=(run_id, origin, attached, stop), daemon=True).start()
-
-    def _state(self, run_id, state):
-        with self.lock:
-            if self.run_id == run_id:
-                self.state = state
-
-    def _open(self, run_id, origin, attached, stop):
-        from playwright.sync_api import sync_playwright
-
-        state = "closed"
-        try:
-            if stop.is_set() or not attached():
-                return
-            directory = browser_directory(self.data_path, "browser-profile")
-            with tempfile.TemporaryDirectory(dir=directory, prefix="agent-") as profile, sync_playwright() as pw:
-                context = pw.chromium.launch_persistent_context(
-                    profile, headless=False, service_workers="block", **chrome_options()
-                )
-                try:
-                    context.route("**/*", lambda route: route.continue_()
-                                  if route.request.url.startswith(origin + "/") else route.abort())
-                    page = context.pages[0] if context.pages else context.new_page()
-                    page.goto(origin + "/", wait_until="domcontentloaded", timeout=8000)
-                    self._state(run_id, "open")
-                    while not stop.is_set() and attached() and not page.is_closed():
-                        page.wait_for_timeout(350)
-                finally:
-                    context.close()
-        except Exception:
-            state = "failed" if not stop.is_set() else "closed"
-        finally:
-            self._state(run_id, state)
-
-    def status(self, run_id):
-        with self.lock:
-            return self.state if run_id == self.run_id else "idle"
-
-    def stop(self):
-        with self.lock:
-            self.stop_signal.set()
 
 
 def portal(scenario):

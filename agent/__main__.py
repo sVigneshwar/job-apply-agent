@@ -29,7 +29,6 @@ def main():
                 pass
             finally:
                 server.features.browser.stop()
-                server.features.run_chrome.stop()
                 server.features.runs.close()
 
 

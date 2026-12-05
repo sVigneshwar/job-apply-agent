@@ -8,12 +8,14 @@ const headings = {
   flags: ["Review queue", "Resolve uncertainties and review flagged evidence."],
   applications: ["Applications", "Review prepared materials and track application outcomes."],
   discovery: ["Discovery", "Plan and track a bounded job search."],
-  profile: ["Profile & documents", "Review verified facts and approve your resume layout."],
+  profile: ["Profile & documents", "Review your verified profile and master documents."],
 };
 const label = value => value ? value.toLowerCase().replaceAll("_", " ").replace(/^./, s => s.toUpperCase()) : "Unknown";
 const localDate = new Intl.DateTimeFormat("en-IN", {timeZone: "Asia/Kolkata", dateStyle: "medium"});
 let view = "jobs", demo = false, page = 1, lastPage = 1, workspace, jobsRequest = 0;
 let reviewedBoards = [];
+const sessionTab = new URLSearchParams(location.search).get("session") === "1";
+$("open-sign-in").hidden = sessionTab;
 
 function el(name, content, className) {
   const node = document.createElement(name);
@@ -272,7 +274,8 @@ async function launch() {
     $("known-countries").append(...countries.map(c => new Option(c)));
     addOptions($("statuses"), states.map(state => [state, label(state)]));
     $("workspace").hidden = false;
-    refreshAgentScope();
+    await refreshAgentScope();
+    await refreshRunBadge();
     await refreshJobs();
   } catch (error) {
     $("offline").hidden = false;
@@ -298,9 +301,9 @@ async function refreshAgentScope() {
 $("start-agent").addEventListener("click", async () => {
   $("start-agent").disabled = true;
   try {
-    await api("/api/agent/start", {approved: true, boards: reviewedBoards});
+    const result = await api("/api/agent/start", {approved: true, boards: reviewedBoards, session_tab: sessionTab});
     await refreshRunBadge();
-    feedback("Run started. Matches and flags will appear below.");
+    feedback(result.window_error || "Run started. Matches and flags will appear below.", Boolean(result.window_error));
     await refreshJobs();
   } catch (error) {
     feedback(error.message, true);
@@ -311,7 +314,7 @@ $("start-agent").addEventListener("click", async () => {
 $("open-sign-in").addEventListener("click", async () => {
   try {
     const result = await api("/api/manual-sign-in", {});
-    feedback("Opened " + result.opened + " sites in the manual Chrome window.");
+    feedback("Opened the dashboard with " + result.opened + " manual job-site tabs.");
   } catch (error) { feedback(error.message, true); }
 });
 

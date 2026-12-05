@@ -4,6 +4,7 @@ const dateTime = new Intl.DateTimeFormat("en-IN", {
   timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short",
 });
 let currentRunId = null;
+let loadedAgentActivity = false;
 let featureSequence = 0;
 const selectedScreening = new Map();
 
@@ -272,12 +273,38 @@ async function refreshRunBadge() {
     if (currentRunId) {
       const seconds = Math.max(0, Math.ceil((Date.parse(run.deadline) - Date.parse(run.now)) / 1000));
       const remaining = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
-      const display = label(run.status) + " · " + remaining +
-        (run.browser === "failed" ? " · Chrome could not open" : "");
+      const display = label(run.status) + " · " + remaining;
       if (clock.textContent !== display) clock.textContent = display;
     }
+    if (!demo && (!loadedAgentActivity || wasActive || currentRunId)) await refreshAgentActivity();
     return (wasActive || currentRunId) && run.demo === demo;
   } catch {}
+}
+
+async function refreshAgentActivity() {
+  const info = await api("/api/runs");
+  const run = info.runs.find(row => row.scope.mode === "agent");
+  const activity = $("agent-activity");
+  activity.hidden = !run;
+  loadedAgentActivity = true;
+  if (!run) return;
+  const checked = run.counts.CHECKED || 0;
+  const blocked = run.counts.BLOCKED || 0;
+  const total = Object.values(run.counts).reduce((sum, count) => sum + count, 0);
+  const lines = [label(run.status) + " · " + checked + " of " + total + " board checks completed" +
+    (blocked ? " · " + blocked + " blocked" : "")];
+  if (run.last_scan) lines.push(run.last_scan.employer + " · " + run.last_scan.detail);
+  const next = run.next_task;
+  if (run.status === "RUNNING" && next?.task.kind === "lever") {
+    const {board, not_before: scheduled} = next.task;
+    const source = board.employer + " (" + board.country + ")";
+    lines.push(next.status === "READING" ? "Checking " + source + " now" :
+      "Next check · " + source + (scheduled ? " at " + timeText(scheduled) : ""));
+  }
+  const errors = Object.values(run.coverage).flatMap(item => item.errors);
+  if (errors.length) lines.push(errors[0]);
+  const text = lines.join("\n");
+  if (activity.textContent !== text) activity.textContent = text;
 }
 
 $("stop-run").addEventListener("click", async () => {

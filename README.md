@@ -2,7 +2,7 @@
 
 **Owner:** a frontend developer seeking international sponsored employment. **Requirements revision:** 30 November 2026. The local dry-run app is implemented. See [implementation status](md/implementation-status.md) for test results and remaining gates.
 
-Run `start.bat` from the repository and open `http://127.0.0.1:8765`. **Start Agent** opens a fresh Chrome dashboard and runs unattended discovery on reviewed public boards for up to an hour. **Open sign-in window** opens the configured manual job sites in a separate Chrome profile. See the [Windows setup guide](md/setup-guide.md) for workflow and coverage.
+Run `start.bat` from the repository and open `http://127.0.0.1:8765`. **Start Agent** runs unattended discovery on reviewed public boards for up to an hour. The session uses one regular Chrome window with the dashboard first and the manual job sites alongside it. **Open session window** opens those tabs before a run if you want to sign in. See the [Windows setup guide](md/setup-guide.md) for workflow and coverage.
 
 ## 0. First instruction to Codex
 

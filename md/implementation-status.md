@@ -57,3 +57,8 @@
 - Reconciled the private profile with the latest masters and preserved confirmed screening answers. The evaluator uses completed employment periods for experience checks and distinguishes professional workflow skills and the personal project. The search ranks Europe, Australia, Japan and South Korea first and excludes India-based vacancies. The dashboard has overseas search shortcuts and the [manual alert checklist](search-alerts.md).
 - Validated three representative cover letters in an isolated database for senior frontend, AI-augmented frontend and CMS automation. All three matched the scoped role and availability facts. The text and PDF versions matched, each PDF had one selectable US Letter page, and all three application packages retained the original resume bytes. The six sample files are under ignored `output/cover-letter-review/`.
 - All 21 current tests passed. The suite covers exact resume bytes, cover letter format and layout, experience calculation, geography, Python scope, archived materials and privacy. JavaScript syntax, dependency, and Git whitespace checks passed. The sample checks submitted zero applications and used no live portal sessions.
+
+## Combined session window and live discovery
+
+- Start Agent opens a regular Chrome window with the dashboard first and the five configured manual job sites in the same window. Starting from that tab reuses it. Runtime visibility uses the dashboard's board checkpoints and pipeline results.
+- All 23 tests passed, including the window launch command, live scan progress, and Start and Stop from the dashboard. Applied the update between scans and verified that the active run resumed with the original deadline.

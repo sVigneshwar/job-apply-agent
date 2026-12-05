@@ -44,3 +44,8 @@ Final profile answers supplied by owner; kept in ignored private files. Salary e
 - Use the latest master resume PDF byte for byte in both manual and unattended preparation. Preserve historical packages and archives. Cover letters are the only newly rendered documents. Keep text by default and render a one-page attachment when requested.
 - Separate rounded resume experience from completed employment duration. Keep secondary workflow matching grounded in CMS and browser work and distinguish the personal project from professional experience.
 - Put priority overseas markets first and exclude domestic roles at evaluation. Use provider-native alerts and local alert intake for manual sources, with reviewed public boards for unattended reads. [Overseas job alerts](search-alerts.md)
+
+## One regular Chrome session window
+
+- Open the dashboard first and manual job sites alongside it in the existing dedicated project profile. Starting from that dashboard reuses the window. The background worker reads approved public boards independently of Chrome. Playwright remains available for the local demo portal.
+- Show source checkpoints, the current or next scheduled board check, and provider errors on the dashboard. Stop ends discovery and leaves the browser session available for manual use.
